@@ -8,7 +8,7 @@ import com.minecrafteft.MinecraftEFTMod;
 import java.util.Optional;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "17";
+    private static final String PROTOCOL = "18";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(MinecraftEFTMod.MOD_ID, "main"))
             .networkProtocolVersion(() -> PROTOCOL)
@@ -19,6 +19,9 @@ public final class ModNetwork {
     private ModNetwork() {}
 
     public static void register() {
+        CHANNEL.messageBuilder(com.minecrafteft.farming.CrateActionPacket.class,11,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(com.minecrafteft.farming.CrateActionPacket::encode).decoder(com.minecrafteft.farming.CrateActionPacket::new)
+                .consumerMainThread(com.minecrafteft.farming.CrateActionPacket::handle).add();
         CHANNEL.messageBuilder(ProfileSyncPacket.class,9,net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(ProfileSyncPacket::encode).decoder(ProfileSyncPacket::new).consumerMainThread(ProfileSyncPacket::handle).add();
         CHANNEL.messageBuilder(ProfileLevelPacket.class,10,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)

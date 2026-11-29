@@ -83,6 +83,17 @@ public final class ModContent {
     public static final RegistryObject<MenuType<com.minecrafteft.inventory.PortableBackpackMenu>> PORTABLE_BACKPACK_MENU =
             MENUS.register("portable_backpack", () -> IForgeMenuType.create(com.minecrafteft.inventory.PortableBackpackMenu::new));
 
+    public static final RegistryObject<com.minecrafteft.farming.SupplyCrateBlock> SUPPLY_CRATE =
+            BLOCKS.register("supply_crate",com.minecrafteft.farming.SupplyCrateBlock::new);
+    public static final RegistryObject<BlockItem> SUPPLY_CRATE_ITEM = ITEMS.register("supply_crate",
+            ()->new BlockItem(SUPPLY_CRATE.get(),new net.minecraft.world.item.Item.Properties().stacksTo(1)));
+    public static final RegistryObject<net.minecraft.world.item.Item> FODS = ITEMS.register("fods",
+            ()->new net.minecraft.world.item.Item(new net.minecraft.world.item.Item.Properties().stacksTo(1)));
+    public static final RegistryObject<BlockEntityType<com.minecrafteft.farming.SupplyCrateEntity>> SUPPLY_CRATE_ENTITY =
+            BLOCK_ENTITIES.register("supply_crate",()->BlockEntityType.Builder.of(com.minecrafteft.farming.SupplyCrateEntity::new,SUPPLY_CRATE.get()).build(null));
+    public static final RegistryObject<MenuType<com.minecrafteft.farming.SupplyCrateMenu>> SUPPLY_CRATE_MENU =
+            MENUS.register("supply_crate",()->IForgeMenuType.create(com.minecrafteft.farming.SupplyCrateMenu::new));
+
     public static final RegistryObject<CreativeModeTab> MAIN_TAB = TABS.register("main", () ->
             CreativeModeTab.builder()
                     .title(net.minecraft.network.chat.Component.translatable("itemGroup.minecrafteft"))
@@ -92,6 +103,7 @@ public final class ModContent {
                         output.accept(STASH_TIER_2.get());
                         output.accept(STASH_TIER_3.get());
                         output.accept(STASH_TIER_4.get());
+                        output.accept(SUPPLY_CRATE_ITEM.get());output.accept(FODS.get());
                         output.accept(WEAPON_CASE_ITEM.get());
                         output.accept(SMALL_WEAPON_CASE.get());
                         output.accept(AR_TEAM_CASE.get());

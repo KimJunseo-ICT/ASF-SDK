@@ -75,7 +75,7 @@ public final class CreativeCategorySidebar extends AbstractWidget {
         var menu=screen.getMenu();
         menu.items.clear();
         for(ItemStack stack:ModContent.MAIN_TAB.get().getDisplayItems()) {
-            int category=stack.getItem() instanceof net.minecraft.world.item.BlockItem item
+            int category=(stack.is(ModContent.SUPPLY_CRATE_ITEM.get()) || stack.is(ModContent.FODS.get()))?0:stack.getItem() instanceof net.minecraft.world.item.BlockItem item
                     && item.getBlock() instanceof com.minecrafteft.block.PersonalStashBlock?0:
                     (stack.getItem() instanceof com.minecrafteft.block.WeaponCaseItem item && !item.kind().marking().isEmpty())
                     || stack.getItem() instanceof com.minecrafteft.inventory.DogtagItem?2:

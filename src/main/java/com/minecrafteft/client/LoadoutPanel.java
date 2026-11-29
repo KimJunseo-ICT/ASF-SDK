@@ -228,7 +228,7 @@ public final class LoadoutPanel {
     public static void small(GuiGraphics g,String value,int x,int y,float scale,int color) {
         g.pose().pushPose();g.pose().translate(x,y,2);g.pose().scale(scale,scale,1);g.drawString(Minecraft.getInstance().font,value,0,0,color,false);g.pose().popPose();
     }
-    private static void centered(GuiGraphics g,String value,float centerX,int y,float scale,int color) {
+    static void centered(GuiGraphics g,String value,float centerX,int y,float scale,int color) {
         small(g,value,Math.round(centerX-Minecraft.getInstance().font.width(value)*scale/2),y,scale,color);
     }
     private static void text(GuiGraphics g,String key,int x,int y,float scale,int color) { small(g,Component.translatable("loadout.minecrafteft."+key).getString(),x,y,scale,color); }

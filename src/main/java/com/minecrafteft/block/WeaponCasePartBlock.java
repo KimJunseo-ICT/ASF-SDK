@@ -45,20 +45,20 @@ public final class WeaponCasePartBlock extends Block {
     }
     @Override public InteractionResult use(BlockState s,Level l,BlockPos p,Player player,InteractionHand hand,BlockHitResult hit){
         var root=anchor(p,s); var state=l.getBlockState(root);
-        return state.getBlock() instanceof WeaponCaseBlock block ? block.use(state,l,root,player,hand,hit) : InteractionResult.PASS;
+        return state.getBlock() instanceof CaseStructureBlock block ? block.use(state,l,root,player,hand,hit) : InteractionResult.PASS;
     }
     @Override public void onRemove(BlockState s,Level l,BlockPos p,BlockState next,boolean moving){
         if(!l.isClientSide && !s.is(next.getBlock())) {
             var root=anchor(p,s);
-            if(!WeaponCaseBlock.removing(root) && l.getBlockState(root).getBlock() instanceof WeaponCaseBlock) l.destroyBlock(root,true);
+            if(!CaseStructureBlock.removing(root) && l.getBlockState(root).getBlock() instanceof CaseStructureBlock) l.destroyBlock(root,true);
         }
         super.onRemove(s,l,p,next,moving);
     }
     @Override public void playerWillDestroy(Level l,BlockPos p,BlockState s,Player player){
         if(!l.isClientSide && player.isCreative()) {
             var root=anchor(p,s);
-            if(l.getBlockState(root).getBlock() instanceof WeaponCaseBlock) {
-                if(l.getBlockEntity(root) instanceof WeaponCaseBlockEntity c && !c.inventory().write().getList("Items",10).isEmpty()) popResource(l,root,c.asItem());
+            if(l.getBlockState(root).getBlock() instanceof CaseStructureBlock block) {
+                block.dropFilledItem(l,root);
                 l.destroyBlock(root,false);
             }
         }

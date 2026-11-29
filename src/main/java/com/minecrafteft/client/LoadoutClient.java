@@ -89,6 +89,7 @@ public final class LoadoutClient {
         @SubscribeEvent public static void setup(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent event) {
             event.enqueueWork(()-> {
                 MenuScreens.register(ModContent.LOADOUT_MENU.get(),LoadoutScreen::new);
+                MenuScreens.register(ModContent.SUPPLY_CRATE_MENU.get(),SupplyCrateScreen::new);
                 MenuScreens.register(ModContent.CORPSE_MENU.get(),CorpseScreen::new);
                 MenuScreens.register(ModContent.PORTABLE_BACKPACK_MENU.get(),PortableBackpackScreen::new);
             });
