@@ -12,8 +12,9 @@ import java.util.function.Function;
 /** All visual hit rectangles live in the panel; offscreen positions prevent duplicate vanilla rendering. */
 public final class LoadoutSlots {
     public final Player player;
+    public final ManualSearch search;
     public final List<Slot> hotbar=new ArrayList<>(),armor=new ArrayList<>(),backpack=new ArrayList<>(),secure=new ArrayList<>(),recovery=new ArrayList<>();
-    public final Slot offhand,dogtag,melee,bag,pouch;
+    public final Slot offhand,dogtag,melee,bag,pouch,phone;
     public final List<Slot> all=new ArrayList<>();
     public static Slot hotbar(Inventory inventory,int index) {
         return hotbar(inventory,index,-1);
@@ -29,7 +30,7 @@ public final class LoadoutSlots {
         this(inventory,add,existing,-1);
     }
     public LoadoutSlots(Inventory inventory,Function<Slot,Slot> add,List<Slot> existing,int lockedSlot) {
-        player=inventory.player;var state=LoadoutState.of(player);
+        player=inventory.player;search=new ManualSearch(player);var state=LoadoutState.of(player);
         for(int i=0;i<9;i++) hotbar.add(existing==null?add.apply(hotbar(inventory,i,lockedSlot)):existing.get(i));all.addAll(hotbar);
         for(int i=0;i<4;i++) {
             final EquipmentSlot type=EquipmentSlot.values()[EquipmentSlot.HEAD.ordinal()-i];
@@ -41,8 +42,9 @@ public final class LoadoutSlots {
             armor.add(add.apply(slot));all.add(slot);
         }
         offhand=add.apply(new Slot(inventory,40,-10000,-10000) {
-            @Override public boolean mayPlace(ItemStack stack) { return lockedSlot!=40 && LoadoutRules.offhand(stack); }
-            @Override public boolean mayPickup(Player player) { return lockedSlot!=40; }
+            // Locked like the dogtag: the phone changes only through the equipment tab's look picker.
+            @Override public boolean mayPlace(ItemStack stack) { return false; }
+            @Override public boolean mayPickup(Player player) { return false; }
         });
         dogtag=add.apply(new SlotItemHandler(state.equipment,LoadoutState.DOGTAG,-10000,-10000) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
@@ -51,7 +53,8 @@ public final class LoadoutSlots {
         melee=add.apply(new SlotItemHandler(state.equipment,LoadoutState.MELEE,-10000,-10000));
         bag=add.apply(new SlotItemHandler(state.equipment,LoadoutState.BACKPACK,-10000,-10000));
         pouch=add.apply(new SlotItemHandler(state.equipment,LoadoutState.SECURE,-10000,-10000));
-        all.addAll(List.of(offhand,dogtag,melee,bag,pouch));
+        phone=add.apply(new SlotItemHandler(state.equipment,LoadoutState.PHONE,-10000,-10000));
+        all.addAll(List.of(offhand,dogtag,melee,bag,pouch,phone));
         for(int i=0;i<StorageEquipment.MAX_CELLS;i++) {
             Slot b=gridSlot(state.backpack,i),s=gridSlot(state.secure,i);
             backpack.add(add.apply(b));secure.add(add.apply(s));all.add(b);all.add(s);
@@ -72,9 +75,13 @@ public final class LoadoutSlots {
         if(index>=0 && index<menu.slots.size() && !menu.slots.get(index).isActive()
                 && !(menu.slots.get(index) instanceof com.minecrafteft.stash.StashSlot)
                 && !(menu instanceof com.minecrafteft.stash.StashMenu stash && stash.isInteractiveCaseSlot(menu.slots.get(index)))) return true;
+        // The phone cannot be thrown: neither dropped from the cursor outside the window nor tossed from a slot.
+        if(index==-999 && LoadoutRules.phone(menu.getCarried())) return true;
+        if(type==net.minecraft.world.inventory.ClickType.THROW && index>=0 && index<menu.slots.size() && LoadoutRules.phone(menu.slots.get(index).getItem())) return true;
         // Vanilla number-key swaps bypass the destination hotbar slot's mayPlace rule.
         if(type!=net.minecraft.world.inventory.ClickType.SWAP || index<0 || index>=menu.slots.size()) return false;
-        return button==40?!LoadoutRules.offhand(menu.slots.get(index).getItem()):
+        // F over a slot would swap with the off hand, which only the phone key may fill.
+        return button==40?true:
                 button>=0 && button<9 && !LoadoutRules.hotbar(button,menu.slots.get(index).getItem());
     }
 }

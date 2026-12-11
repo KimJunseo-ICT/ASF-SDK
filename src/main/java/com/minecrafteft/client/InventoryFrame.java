@@ -55,6 +55,11 @@ public final class InventoryFrame {
         else g.fill(x+1,y+1,x+w-1,y+h-1,0xFF182931);
     }
     public static void draw(GuiGraphics g,int width,int height) {
+        drawHousing(g,width,height);
+        var display=glass(width,height);
+        grid(g,display.left,display.top,display.width,display.height);
+    }
+    static void drawHousing(GuiGraphics g,int width,int height) {
         var b=bounds(width,height);
         int rim=rim(height);
         bevel(g,b,rim,0xFF141711);
@@ -62,8 +67,6 @@ public final class InventoryFrame {
         bevel(g,b.inset(2),rim-2,0xFF4A4B3B);
         bevel(g,b.inset(rim-2),3,0xFF292E26);
         bevel(g,b.inset(rim),2,0xFF71827A);
-        var display=glass(width,height);
-        grid(g,display.left,display.top,display.width,display.height);
         // Rubber guards wrap the four corners. The metal strip and fastener stay outside the glass.
         for(int side=0;side<2;side++) for(int end=0;end<2;end++) {
             int x=side==0?b.left:b.right()-rim*4,y=end==0?b.top:b.bottom()-rim;

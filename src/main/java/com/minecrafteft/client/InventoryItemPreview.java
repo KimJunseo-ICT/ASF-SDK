@@ -33,6 +33,11 @@ final class InventoryItemPreview {
         } else unrotated(graphics, stack, x, y, width, height, caseOpen);
     }
 
+    /** Visible width / height of an item's GUI model, 1 for ordinary square icons. */
+    static float previewAspect(ItemStack stack) {
+        return stack.getItem() == com.minecrafteft.registry.ModContent.TAKEDOWN_SLING.get() ? .46F : 1F;
+    }
+
     private static void unrotated(GuiGraphics graphics, ItemStack stack, int x, int y, int width, int height, boolean caseOpen) {
         if ((StashMenu.isTaczGun(stack) || StashMenu.isWeaponCase(stack))
                 && TaczGunPreviewRenderer.render(graphics, stack, x, y, width, height, caseOpen)) return;
@@ -46,7 +51,9 @@ final class InventoryItemPreview {
         // Keep a visible fallback until TACZ's model is ready or capture can be retried.
         graphics.pose().pushPose();
         try {
-            float scale = Math.min(width, height) / 16F;
+            // Tall models (the Takedown sling bag) fill their tall footprint instead of a centred square.
+            float aspect = previewAspect(stack);
+            float scale = Math.min(width / aspect, height) / 16F;
             graphics.pose().translate(x + (width - 16 * scale) / 2, y + (height - 16 * scale) / 2, 110);
             graphics.pose().scale(scale, scale, 1);
             graphics.renderItem(stack, 0, 0);

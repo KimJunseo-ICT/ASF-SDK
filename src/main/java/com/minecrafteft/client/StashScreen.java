@@ -8,6 +8,8 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import com.minecrafteft.network.ModNetwork;
 import com.minecrafteft.network.ScrollStashPacket;
+import com.minecrafteft.stash.CaseWindow;
+import com.minecrafteft.stash.CaseWindowActionPacket;
 import com.minecrafteft.stash.StashMenu;
 import com.minecrafteft.stash.StashSlot;
 import com.tacz.guns.api.item.IGun;
@@ -32,21 +34,17 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     private static final String[] CATEGORIES = {"pistol", "smg", "shotgun", "rifle", "dmr", "sniper", "rpg", "mg"};
     private boolean consumePlacementRelease;
     private boolean rotationKeyDown;
-    private boolean caseCloseKeyDown;
-    private int caseWidth() { return menu.openColumns() * 18 + 12; }
-    private int caseVisibleRows() { return menu.isBackpackOpen() ? menu.openCaseRows() : Math.min(8, menu.openCaseRows() - 1); }
-    private int caseHeight() { return 30 + caseVisibleRows() * 18; }
-    private int caseX, caseY, caseScroll;
-    private boolean casePositioned, draggingCase, caseKeyDown;
-    private double caseDragX, caseDragY;
-    private boolean draggingStashScrollbar, draggingCaseScrollbar;
+    private boolean caseCloseKeyDown, caseKeyDown;
+    private boolean draggingStashScrollbar;
     private double scrollbarGrab;
     private long caseNoticeUntil;
     private int insertionCaseIndex = -1;
     private ItemStack insertionHost = ItemStack.EMPTY, insertionGun = ItemStack.EMPTY;
     private java.util.List<ItemStack> insertionContents = java.util.List.of();
     private boolean insertionCaseOpen, insertionFits;
-    private static final int CASE_LAYER = 1000;
+    private static final int CASE_LAYER = 1000, LAYER_STEP = 250;
+    /** Above every popup window: tooltips, hints and the held item. */
+    private static final int WINDOW_TOP = CASE_LAYER + StashMenu.MAX_WINDOWS * LAYER_STEP;
     private final LoadoutPanel loadoutPanel;
 
     public StashScreen(StashMenu menu, Inventory inventory, Component title) {
@@ -110,11 +108,6 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
                 4, menu.visibleRows() * 18, menu.rows(), menu.visibleRows(), menu.scrollRow());
     }
 
-    private StashScrollbar caseScrollbar() {
-        return new StashScrollbar(caseX + caseWidth() - 5, caseY + 24, 3, caseVisibleRows() * 18,
-                menu.openCaseRows(), caseVisibleRows(), caseScroll);
-    }
-
     private void drawScrollbar(GuiGraphics graphics, StashScrollbar bar, int color) {
         graphics.fill(bar.x(), bar.y(), bar.x() + bar.width(), bar.y() + bar.height(), 0xFF20272D);
         graphics.fill(bar.x(), bar.thumbY(), bar.x() + bar.width(), bar.thumbY() + bar.thumbHeight(), color);
@@ -127,12 +120,10 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         ModNetwork.CHANNEL.sendToServer(new ScrollStashPacket(menu.containerId, next));
     }
 
-    private void beginScrollbarDrag(StashScrollbar bar, double mouseY, boolean popup) {
+    private void beginScrollbarDrag(StashScrollbar bar, double mouseY) {
         scrollbarGrab = bar.onThumb(mouseY) ? mouseY - bar.thumbY() : bar.thumbHeight() / 2.0;
-        draggingCaseScrollbar = popup;
-        draggingStashScrollbar = !popup;
-        if (popup) caseScroll = bar.rowAt(mouseY, scrollbarGrab);
-        else scrollStashTo(bar.rowAt(mouseY, scrollbarGrab));
+        draggingStashScrollbar = true;
+        scrollStashTo(bar.rowAt(mouseY, scrollbarGrab));
     }
 
     private void drawCategoryButtons(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -198,6 +189,18 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         graphics.pose().popPose();
         Component dimensions = Component.translatable("screen.minecrafteft.stash_rows", menu.rows(), menu.rows() * 10);
         graphics.drawString(font, dimensions, stashX, 25, 0xFF9EABB5, false);
+        if (!menu.isCaseOnly()) {
+            // 마인 kept in the stash grid (the player's own money is not counted), right-aligned to the grid edge.
+            Component money = Component.translatable("screen.minecrafteft.stash_money",
+                    String.format("%,d", menu.stashMoney()));
+            int room = 180 - font.width(dimensions) - 8;
+            float scale = Math.min(1F, room / (float) Math.max(1, font.width(money)));
+            graphics.pose().pushPose();
+            graphics.pose().translate(stashX + 180 - font.width(money) * scale, 25, 0);
+            graphics.pose().scale(scale, scale, 1);
+            graphics.drawString(font, money, 0, 0, 0xFFE8C66A, false);
+            graphics.pose().popPose();
+        }
     }
 
     @Override
@@ -211,8 +214,10 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
             firstCategory=Math.max(0,Math.min(CATEGORIES.length-categoryRows(),firstCategory-(int)Math.signum(delta)));
             return true;
         }
-        if (insideCase(mouseX, mouseY)) {
-            caseScroll = Math.max(0, Math.min(menu.openCaseRows() - caseVisibleRows(), caseScroll - (int) Math.signum(delta)));
+        var scrolled = windowAt(mouseX, mouseY);
+        if (scrolled != null) {
+            var view = view(scrolled);
+            view.scroll = Math.max(0, Math.min(scrolled.rows() - windowRows(scrolled), view.scroll - (int) Math.signum(delta)));
             return true;
         }
         if(loadoutPanel.scroll(mouseX,mouseY,delta)) return true;
@@ -252,33 +257,23 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
             consumePlacementRelease=true;return true;
         }
         if (button == 0 && stashScrollbar().contains(mouseX, mouseY)) {
-            beginScrollbarDrag(stashScrollbar(), mouseY, false);
+            beginScrollbarDrag(stashScrollbar(), mouseY);
             return true;
         }
         if (button == 0 && clickCategoryButton(mouseX, mouseY)) return true;
         Slot footprintSlot = footprintSlotAt(mouseX, mouseY);
-        if (button == 0 && !menu.isCaseOnly() && StashMenu.isTaczGun(menu.getCarried())
-                && footprintSlot instanceof StashSlot && StashMenu.isWeaponCase(footprintSlot.getItem())) {
-            slotClicked(footprintSlot, menu.slots.indexOf(footprintSlot), button, ClickType.PICKUP);
+        if ((button == 0 || button == 1) && !menu.getCarried().isEmpty() && insideGrid(mouseX, mouseY)) {
+            var drop = stashDrop(mouseX, mouseY, menu.getCarried());
+            // Into a case/backpack (blue) is a left click only; a right click there does nothing.
+            boolean into = drop != null && drop.color() == DROP_BLUE && !com.minecrafteft.economy.MoneyItem.is(menu.getCarried());
+            if (drop != null && drop.slot() != null && (button == 0 || !into))
+                slotClicked(drop.slot(), menu.slots.indexOf(drop.slot()), button, ClickType.PICKUP);
             consumePlacementRelease = true;
             return true;
         }
         if (footprintSlot instanceof StashSlot stash
                 && menu.isLockedStorageIndex(menu.storageIndexForViewSlot(stash.viewSlot()))) {
             caseNoticeUntil = net.minecraft.Util.getMillis() + 3500;
-            consumePlacementRelease = true;
-            return true;
-        }
-        if ((button == 0 || button == 1) && StashMenu.isGridItem(menu.getCarried()) && insideGrid(mouseX, mouseY)) {
-            ItemStack carried = menu.getCarried();
-            int w = StashMenu.footprintWidth(carried);
-            int h = StashMenu.footprintHeight(carried);
-            var target = StashDragPlacement.target(mouseX, mouseY, leftPos + stashX,
-                    topPos + StashMenu.GRID_Y, w, h);
-            if (canLand(target, carried)) {
-                int index = target.viewIndex();
-                slotClicked(menu.slots.get(index), index, button, ClickType.PICKUP);
-            }
             consumePlacementRelease = true;
             return true;
         }
@@ -302,15 +297,20 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         mouseY = toUiY(mouseY);
         currentMouseX = mouseX;
         currentMouseY = mouseY;
-        if (button == 0 && (draggingStashScrollbar || draggingCaseScrollbar)) {
-            if (draggingCaseScrollbar) caseScroll = caseScrollbar().rowAt(mouseY, scrollbarGrab);
-            else scrollStashTo(stashScrollbar().rowAt(mouseY, scrollbarGrab));
+        if (button == 0 && scrollbarWindow >= 0) {
+            var window = menu.window(scrollbarWindow);
+            view(window).scroll = windowScrollbar(window).rowAt(mouseY, scrollbarGrab);
             return true;
         }
-        if (draggingCase && button == 0) {
-            caseX = (int) (mouseX - caseDragX);
-            caseY = (int) (mouseY - caseDragY);
-            clampCase();
+        if (button == 0 && draggingStashScrollbar) {
+            scrollStashTo(stashScrollbar().rowAt(mouseY, scrollbarGrab));
+            return true;
+        }
+        if (draggingWindow >= 0 && button == 0) {
+            var window = menu.window(draggingWindow);
+            view(window).x = (int) (mouseX - windowDragX);
+            view(window).y = (int) (mouseY - windowDragY);
+            clampWindow(window);
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX / uiScale, dragY / uiScale);
@@ -319,11 +319,12 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if(loadoutPanel.release()) return true;
-        if (draggingStashScrollbar || draggingCaseScrollbar) {
-            draggingStashScrollbar = draggingCaseScrollbar = false;
+        if (draggingStashScrollbar || scrollbarWindow >= 0) {
+            draggingStashScrollbar = false;
+            scrollbarWindow = -1;
             return true;
         }
-        if (draggingCase) { draggingCase = false; return true; }
+        if (draggingWindow >= 0) { draggingWindow = -1; return true; }
         if (consumePlacementRelease) {
             consumePlacementRelease = false;
             return true;
@@ -340,9 +341,10 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
 
     @Override
     public Slot getSlotUnderMouse() {
-        if (insideCase(currentMouseX, currentMouseY)) {
-            int index = caseAnchorAt(currentMouseX, currentMouseY);
-            return index < 0 ? null : menu.caseSlot(index);
+        var window = windowAt(currentMouseX, currentMouseY);
+        if (window != null) {
+            int index = anchorAt(window, currentMouseX, currentMouseY);
+            return index < 0 ? null : window.slot(index);
         }
         Slot equipped=loadoutPanel.slotAt(currentMouseX,currentMouseY,menu.getCarried());
         if(equipped!=null) return equipped;
@@ -369,38 +371,95 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         return null;
     }
 
-    private void renderStashPlacement(GuiGraphics graphics, int mouseX, int mouseY) {
-        ItemStack carried = menu.getCarried();
-        if (!StashMenu.isGridItem(carried) || insideCase(mouseX, mouseY)) return;
-        int gridX = leftPos + stashX;
-        int gridY = topPos + StashMenu.GRID_Y;
-        if (mouseX < gridX || mouseX >= gridX + GRID_WIDTH
-                || mouseY < gridY || mouseY >= gridY + menu.visibleRows() * 18) return;
-        int itemWidth = StashMenu.footprintWidth(carried);
-        int itemHeight = StashMenu.footprintHeight(carried);
-        var target = StashDragPlacement.target(mouseX, mouseY, gridX, gridY, itemWidth, itemHeight);
-        boolean fits = canLand(target, carried);
-        int itemX = gridX + target.column() * 18;
-        int itemY = gridY + target.row() * 18;
-        int itemRight = itemX + itemWidth * 18 - 1;
-        int itemBottom = itemY + itemHeight * 18 - 1;
-        int placementColor = fits ? 0xAA39FF65 : 0xAACD3737;
-        Slot hovered = footprintSlotAt(mouseX, mouseY);
-        if (!menu.isCaseOnly() && StashMenu.isTaczGun(carried)
-                && hovered instanceof StashSlot stash && StashMenu.isWeaponCase(hovered.getItem())) {
-            int index = menu.storageIndexForViewSlot(stash.viewSlot());
-            placementColor = canInsertIntoCase(index, hovered.getItem(), carried) ? 0xAA378BFF : 0xAACD3737;
-            // Highlight the entire target case, including rotated/partly visible cases.
-            itemX = leftPos + hovered.x;
-            itemY = topPos + hovered.y;
-            itemRight = itemX + StashMenu.footprintWidth(hovered.getItem()) * 18 - 1;
-            itemBottom = itemY + StashMenu.footprintHeight(hovered.getItem()) * 18 - 1;
+    private static final int DROP_GREEN = 0xAA39FF65, DROP_RED = 0xAACD3737, DROP_BLUE = 0xAA378BFF;
+    /**
+     * Where a held item would land. Green: free cells (or a stack it joins). Red: it cannot go there.
+     * Blue: it goes inside the item under the cursor (a gun into a weapon case, anything into a backpack,
+     * 마인 into a bundle with room). {@code slot} is the slot to click, or null when nothing happens.
+     */
+    private record Drop(Slot slot, int x, int y, int w, int h, int color) { }
+
+    /** Footprint (or one-cell) stash item under the mouse. */
+    private Slot stashItemAt(double mouseX, double mouseY) {
+        Slot slot = footprintSlotAt(mouseX, mouseY);
+        if (slot != null) return slot;
+        var cell = StashDragPlacement.target(mouseX, mouseY, leftPos + stashX, topPos + StashMenu.GRID_Y, 1, 1);
+        if (!cell.inside(1, 1, menu.visibleRows())) return null;
+        slot = menu.slots.get(cell.viewIndex());
+        return slot.hasItem() ? slot : null;
+    }
+
+    /** A held non-grid item onto an occupied cell: joins a stack (마인: a bundle) with room, otherwise refused. */
+    private static Drop joinOrRefuse(Slot slot, ItemStack there, ItemStack carried, int x, int y) {
+        int w = StashMenu.footprintWidth(there) * 18, h = StashMenu.footprintHeight(there) * 18;
+        if (com.minecrafteft.economy.MoneyItem.is(carried))
+            return com.minecrafteft.economy.MoneyItem.canMerge(there) ? new Drop(slot, x, y, w, h, DROP_BLUE) : new Drop(null, x, y, w, h, DROP_RED);
+        boolean join = ItemStack.isSameItemSameTags(there, carried) && there.getCount() < there.getMaxStackSize();
+        return new Drop(join ? slot : null, x, y, w, h, join ? DROP_GREEN : DROP_RED);
+    }
+
+    private Drop stashDrop(double mouseX, double mouseY, ItemStack carried) {
+        if (carried.isEmpty() || !insideGrid(mouseX, mouseY)) return null;
+        Slot hovered = stashItemAt(mouseX, mouseY);
+        if (hovered != null) {
+            ItemStack there = hovered.getItem();
+            int x = leftPos + hovered.x, y = topPos + hovered.y;
+            int w = StashMenu.footprintWidth(there) * 18, h = StashMenu.footprintHeight(there) * 18;
+            if (!menu.isCaseOnly() && StashMenu.isTaczGun(carried) && StashMenu.isWeaponCase(there)) {
+                boolean fits = canInsertIntoCase(menu.storageIndexForViewSlot(((StashSlot) hovered).viewSlot()), there, carried);
+                return new Drop(fits ? hovered : null, x, y, w, h, fits ? DROP_BLUE : DROP_RED);
+            }
+            if (menu.bagAccepts(hovered, carried)) {
+                boolean fits = menu.bagFits(hovered, carried);
+                return new Drop(fits ? hovered : null, x, y, w, h, fits ? DROP_BLUE : DROP_RED);
+            }
+            if (!StashMenu.isGridItem(carried)) return joinOrRefuse(hovered, there, carried, x, y);
         }
+        int w = StashMenu.footprintWidth(carried), h = StashMenu.footprintHeight(carried);
+        int gridX = leftPos + stashX, gridY = topPos + StashMenu.GRID_Y;
+        var target = StashDragPlacement.target(mouseX, mouseY, gridX, gridY, w, h);
+        boolean fits = canLand(target, carried);
+        return new Drop(fits ? menu.slots.get(target.viewIndex()) : null, gridX + target.column() * 18,
+                gridY + target.row() * 18, w * 18, h * 18, fits ? DROP_GREEN : DROP_RED);
+    }
+
+    private Drop windowDrop(CaseWindow window, double mouseX, double mouseY, ItemStack carried) {
+        if (carried.isEmpty() || !insideWindowGrid(window, mouseX, mouseY)) return null;
+        var view = view(window);
+        int anchor = anchorAt(window, mouseX, mouseY);
+        if (anchor >= 0) {
+            ItemStack there = window.stack(anchor);
+            Slot slot = window.slot(anchor);
+            int x = view.x + 5 + anchor % window.columns() * 18, y = view.y + 24 + (anchor / window.columns() - view.scroll) * 18;
+            if (menu.bagAccepts(slot, carried)) {
+                boolean fits = menu.bagFits(slot, carried);
+                return new Drop(fits ? slot : null, x, y, StashMenu.footprintWidth(there) * 18, StashMenu.footprintHeight(there) * 18,
+                        fits ? DROP_BLUE : DROP_RED);
+            }
+            if (!StashMenu.isGridItem(carried)) return joinOrRefuse(slot, there, carried, x, y);
+        }
+        int w = StashMenu.footprintWidth(carried), h = StashMenu.footprintHeight(carried);
+        var target = windowTarget(window, mouseX, mouseY, carried);
+        boolean fits = canLandInWindow(window, target, carried);
+        Slot slot = fits ? window.slot((target.row() + view.scroll) * window.columns() + target.column()) : null;
+        return new Drop(slot, view.x + 5 + target.column() * 18, view.y + 24 + target.row() * 18, w * 18, h * 18,
+                fits ? DROP_GREEN : DROP_RED);
+    }
+
+    private static void fillDrop(GuiGraphics graphics, Drop drop) {
+        graphics.fill(drop.x() - 1, drop.y() - 1, drop.x() + drop.w() - 1, drop.y() + drop.h() - 1, drop.color());
+    }
+
+    private void renderStashPlacement(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (insideCase(mouseX, mouseY)) return;
+        var drop = stashDrop(mouseX, mouseY, menu.getCarried());
+        if (drop == null) return;
         enableGridScissor(graphics);
         graphics.pose().pushPose();
         try {
+            // Same height as the weapon case/backpack placement tint has always used.
             graphics.pose().translate(0, 0, 200);
-            graphics.fill(itemX - 1, itemY - 1, itemRight, itemBottom, placementColor);
+            fillDrop(graphics, drop);
         } finally {
             graphics.pose().popPose();
             graphics.disableScissor();
@@ -408,13 +467,14 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     }
 
     private boolean canInsertIntoCase(int index, ItemStack host, ItemStack gun) {
-        boolean opened = menu.isOpenCaseStorageIndex(index);
+        var openWindow = menu.windowFor(index, new int[0]);
+        boolean opened = openWindow != null;
         boolean changed = index != insertionCaseIndex || opened != insertionCaseOpen
                 || !ItemStack.matches(host, insertionHost) || !ItemStack.matches(gun, insertionGun);
         if (!changed && opened) {
-            changed = insertionContents.size() != menu.openCaseSlots();
+            changed = insertionContents.size() != openWindow.cells();
             for (int i = 0; !changed && i < insertionContents.size(); i++)
-                changed = !ItemStack.matches(menu.caseStack(i), insertionContents.get(i));
+                changed = !ItemStack.matches(openWindow.stack(i), insertionContents.get(i));
         }
         if (changed) {
             insertionFits = menu.canStoreInCase(index, gun);
@@ -423,7 +483,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
             insertionHost = host.copy();
             insertionGun = gun.copy();
             var snapshot = new java.util.ArrayList<ItemStack>();
-            if (opened) for (int i = 0; i < menu.openCaseSlots(); i++) snapshot.add(menu.caseStack(i).copy());
+            if (opened) for (int i = 0; i < openWindow.cells(); i++) snapshot.add(openWindow.stack(i).copy());
             insertionContents = snapshot;
         }
         return insertionFits;
@@ -445,7 +505,8 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if ((key == GLFW.GLFW_KEY_ESCAPE || minecraft.options.keyInventory.matches(key, scanCode))
-                && (menu.isCaseOpen() || caseCloseKeyDown)) {
+                && (topWindow() != null || caseCloseKeyDown)) {
+            // One press closes the top window only; the next one below becomes the focused (yellow) window.
             if (!caseCloseKeyDown) { caseCloseKeyDown = true; onClose(); }
             return true;
         }
@@ -454,22 +515,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
             if(equipped!=null) hoveredSlot=equipped;
         }
         if (key == GLFW.GLFW_KEY_O) {
-            if (!caseKeyDown) {
-                if (insideCase(currentMouseX, currentMouseY)) caseButton(StashMenu.CLOSE_CASE_BUTTON);
-                else {
-                    Slot slot = footprintSlotAt(currentMouseX, currentMouseY);
-                    if (!menu.isCaseOnly() && slot instanceof StashSlot stash && StashMenu.isOpenable(slot.getItem())) {
-                        caseButton(StashMenu.OPEN_CASE_BUTTON + menu.storageIndexForViewSlot(stash.viewSlot()));
-                        if (!casePositioned) {
-                            caseX = leftPos + 30;
-                            caseY = topPos + 30;
-                            casePositioned = true;
-                        }
-                        caseScroll = 0;
-                        clampCase();
-                    }
-                }
-            }
+            if (!caseKeyDown) openOrCloseAtMouse();
             caseKeyDown = true;
             return true;
         }
@@ -486,6 +532,29 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
             return true;
         }
         return super.keyPressed(key, scanCode, modifiers);
+    }
+
+    /** O: open the backpack/case under the mouse (nested ones too), or close the window when not over one. */
+    private void openOrCloseAtMouse() {
+        var window = windowAt(currentMouseX, currentMouseY);
+        if (window != null) {
+            int anchor = anchorAt(window, currentMouseX, currentMouseY);
+            if (window.isBackpack() && anchor >= 0 && window.stack(anchor).getItem() instanceof com.minecrafteft.inventory.DayPackItem)
+                openWindow(window.id(), anchor, window.root(), childPath(window, anchor));
+            else closeWindow(window);
+            return;
+        }
+        if (menu.isCaseOnly()) return;
+        Slot slot = footprintSlotAt(currentMouseX, currentMouseY);
+        if (slot instanceof StashSlot stash && StashMenu.isOpenable(slot.getItem())) {
+            int index = menu.storageIndexForViewSlot(stash.viewSlot());
+            openWindow(CaseWindowActionPacket.FROM_STASH, index, index, new int[0]);
+            return;
+        }
+        Slot equipped = loadoutPanel.slotAt(currentMouseX, currentMouseY, ItemStack.EMPTY);
+        int cell = equipped == null ? -1 : menu.loadout.backpack.indexOf(equipped);
+        if (cell >= 0 && equipped.getItem().getItem() instanceof com.minecrafteft.inventory.DayPackItem)
+            openWindow(CaseWindow.LOADOUT_ROOT, cell, CaseWindow.LOADOUT_ROOT, new int[]{cell});
     }
 
     @Override
@@ -535,13 +604,13 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         renderExpandedItems(graphics);
         loadoutPanel.draw(graphics,leftPos+4,topPos+2,uiMouseX,uiMouseY,uiScale,uiOffsetX,uiOffsetY,carried);
         renderStashPlacement(graphics, uiMouseX, uiMouseY);
-        renderCase(graphics, uiMouseX, uiMouseY);
+        renderWindows(graphics, uiMouseX, uiMouseY);
         renderCaseNotice(graphics);
         renderRotationHint(graphics, carried);
         if (!carried.isEmpty()) {
             graphics.flush();
             graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, CASE_LAYER + 500);
+            graphics.pose().translate(0, 0, WINDOW_TOP + 500);
             InventoryItemPreview.carried(graphics, carried, uiMouseX, uiMouseY);
             graphics.flush();
             graphics.pose().popPose();
@@ -550,8 +619,9 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         graphics.pose().popPose();
         if(hoveringLoadout) hoveredSlot=loadoutPanel.slotAt(uiMouseX,uiMouseY,carried);
         if (hoveringCase) {
-            int index = caseAnchorAt(uiMouseX, uiMouseY);
-            if (carried.isEmpty() && index >= 0) renderCaseTooltip(graphics, index, mouseX, mouseY);
+            var window = windowAt(uiMouseX, uiMouseY);
+            int index = anchorAt(window, uiMouseX, uiMouseY);
+            if (carried.isEmpty() && index >= 0) renderCaseTooltip(graphics, window, index, mouseX, mouseY);
             return;
         }
         int categoryButton = categoryButtonAt(uiMouseX, uiMouseY);
@@ -571,13 +641,20 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     }
 
     @Override public void onClose() {
-        if (menu.isCaseOpen()) {
-            caseButton(StashMenu.CLOSE_CASE_BUTTON);
-            draggingCase = draggingCaseScrollbar = false;
+        syncWindows();
+        var top = topWindow();
+        if (top != null) {
+            closeWindow(top);
             consumePlacementRelease = false;
             return;
         }
         super.onClose();
+    }
+
+    private void caseButton(int button) {
+        if (minecraft == null || minecraft.player == null || minecraft.gameMode == null) return;
+        menu.clickMenuButton(minecraft.player, button);
+        minecraft.gameMode.handleInventoryButtonClick(menu.containerId, button);
     }
 
     private void renderRotationHint(GuiGraphics graphics, ItemStack carried) {
@@ -585,7 +662,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         Component hint = Component.translatable("screen.minecrafteft.rotate_hint");
         float scale = Math.min(.85F, 88F / Math.max(1, font.width(hint)));
         graphics.pose().pushPose();
-        graphics.pose().translate(leftPos + stashX + 92, topPos + 11, 2500);
+        graphics.pose().translate(leftPos + stashX + 92, topPos + 11, WINDOW_TOP + 200);
         graphics.pose().scale(scale, scale, 1);
         graphics.drawString(font, hint, 0, 0, 0xFF94FF75, false);
         graphics.flush();
@@ -598,169 +675,312 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         float scale = Math.min(.85F, 132F / Math.max(1, font.width(notice)));
         graphics.flush();
         graphics.pose().pushPose();
-        graphics.pose().translate(leftPos + stashX - 28 - font.width(notice) * scale, topPos + 11, 2500);
+        graphics.pose().translate(leftPos + stashX - 28 - font.width(notice) * scale, topPos + 11, WINDOW_TOP + 200);
         graphics.pose().scale(scale, scale, 1);
         graphics.drawString(font, notice, 0, 0, 0xFFFFCF6E, false);
         graphics.flush();
         graphics.pose().popPose();
     }
 
-    private boolean insideCase(double x, double y) {
-        return menu.isCaseOpen() && x >= caseX && x < caseX + caseWidth()
-                && y >= caseY && y < caseY + caseHeight();
+    // ---- Popup windows (weapon cases and backpacks, up to StashMenu.MAX_WINDOWS) ----
+
+    private static final class WindowView { int x, y, scroll; }
+    private final WindowView[] views = new WindowView[StashMenu.MAX_WINDOWS];
+    /** Window ids from bottom to top. The last one is focused and drawn with a yellow frame. */
+    private final java.util.List<Integer> zOrder = new java.util.ArrayList<>();
+    private final int[] knownSeq = new int[StashMenu.MAX_WINDOWS];
+    private int draggingWindow = -1, scrollbarWindow = -1;
+    private double windowDragX, windowDragY;
+
+    private WindowView view(CaseWindow window) {
+        if (views[window.id()] == null) views[window.id()] = new WindowView();
+        return views[window.id()];
+    }
+    private int windowWidth(CaseWindow window) { return Math.max(window.columns() * 18 + 12, window.isBackpack() ? 112 : 0); }
+    private int windowRows(CaseWindow window) { return window.isBackpack() ? window.rows() : Math.min(8, window.rows() - 1); }
+    private int windowHeight(CaseWindow window) { return 30 + windowRows(window) * 18; }
+    private int windowLayer(int order) { return CASE_LAYER + order * LAYER_STEP; }
+
+    /** Follow the server's window list: new windows open on top, closed ones drop out. */
+    private void syncWindows() {
+        for (int id = 0; id < StashMenu.MAX_WINDOWS; id++) {
+            var window = menu.window(id);
+            if (!window.isOpen()) {
+                zOrder.remove((Integer) id);
+                knownSeq[id] = 0;
+                continue;
+            }
+            if (knownSeq[id] == window.seq()) continue;
+            knownSeq[id] = window.seq();
+            zOrder.remove((Integer) id);
+            var view = view(window);
+            int step = zOrder.size() % 8;
+            view.x = leftPos + 30 + step * 14;
+            view.y = topPos + 30 + step * 14;
+            view.scroll = 0;
+            zOrder.add(id);
+            clampWindow(window);
+        }
+        if (draggingWindow >= 0 && !zOrder.contains(draggingWindow)) draggingWindow = -1;
+        if (scrollbarWindow >= 0 && !zOrder.contains(scrollbarWindow)) scrollbarWindow = -1;
     }
 
-    private boolean insideCaseGrid(double x, double y) {
-        return insideCase(x, y) && x >= caseX + 5 && x < caseX + 5 + menu.openColumns() * 18
-                && y >= caseY + 24 && y < caseY + 24 + caseVisibleRows() * 18;
+    private CaseWindow topWindow() { return zOrder.isEmpty() ? null : menu.window(zOrder.get(zOrder.size() - 1)); }
+
+    private CaseWindow windowAt(double x, double y) {
+        syncWindows();
+        for (int i = zOrder.size() - 1; i >= 0; i--) {
+            var window = menu.window(zOrder.get(i));
+            if (insideWindow(window, x, y)) return window;
+        }
+        return null;
+    }
+    private boolean insideCase(double x, double y) { return windowAt(x, y) != null; }
+
+    private boolean insideWindow(CaseWindow window, double x, double y) {
+        var view = view(window);
+        return window.isOpen() && x >= view.x && x < view.x + windowWidth(window) && y >= view.y && y < view.y + windowHeight(window);
     }
 
-    private void clampCase() {
+    private boolean insideWindowGrid(CaseWindow window, double x, double y) {
+        var view = view(window);
+        return insideWindow(window, x, y) && x >= view.x + 5 && x < view.x + 5 + window.columns() * 18
+                && y >= view.y + 24 && y < view.y + 24 + windowRows(window) * 18;
+    }
+
+    private void clampWindow(CaseWindow window) {
+        var view = view(window);
         int minX = (int) Math.ceil(toUiX(4)), minY = (int) Math.ceil(toUiY(4));
-        int maxX = (int) Math.floor(toUiX(width - 4)) - caseWidth();
-        int maxY = (int) Math.floor(toUiY(height - 4)) - caseHeight();
-        caseX = Math.max(minX, Math.min(Math.max(minX, maxX), caseX));
-        caseY = Math.max(minY, Math.min(Math.max(minY, maxY), caseY));
+        int maxX = (int) Math.floor(toUiX(width - 4)) - windowWidth(window);
+        int maxY = (int) Math.floor(toUiY(height - 4)) - windowHeight(window);
+        view.x = Math.max(minX, Math.min(Math.max(minX, maxX), view.x));
+        view.y = Math.max(minY, Math.min(Math.max(minY, maxY), view.y));
     }
 
-    private void caseButton(int button) {
-        if (minecraft == null || minecraft.player == null || minecraft.gameMode == null) return;
-        menu.clickMenuButton(minecraft.player, button);
-        minecraft.gameMode.handleInventoryButtonClick(menu.containerId, button);
+    private StashScrollbar windowScrollbar(CaseWindow window) {
+        var view = view(window);
+        return new StashScrollbar(view.x + windowWidth(window) - 5, view.y + 24, 3, windowRows(window) * 18,
+                window.rows(), windowRows(window), view.scroll);
     }
 
-    private int caseAnchorAt(double mouseX, double mouseY) {
-        if (!insideCaseGrid(mouseX, mouseY)) return -1;
-        int x = (int) (mouseX - caseX - 5) / 18;
-        int y = (int) (mouseY - caseY - 24) / 18 + caseScroll;
-        for (int i = 0; i < menu.openCaseSlots(); i++) {
-            ItemStack stack = menu.caseStack(i);
-            if (!stack.isEmpty() && x >= i % menu.openColumns() && x < i % menu.openColumns() + StashMenu.footprintWidth(stack)
-                    && y >= i / menu.openColumns() && y < i / menu.openColumns() + StashMenu.footprintHeight(stack)) return i;
+    private void sendWindowAction(int action, int source, int index) {
+        ModNetwork.CHANNEL.sendToServer(new CaseWindowActionPacket(menu.containerId, action, source, index));
+    }
+
+    /** Bring a window to the top (it also becomes the shift-click target). */
+    private void raiseWindow(CaseWindow window) {
+        boolean wasTop = topWindow() == window;
+        zOrder.remove((Integer) window.id());
+        zOrder.add(window.id());
+        if (!wasTop || menu.focusedWindow() != window.id()) {
+            menu.focusWindow(window.id());
+            sendWindowAction(CaseWindowActionPacket.FOCUS, window.id(), 0);
+        }
+    }
+
+    private void closeWindow(CaseWindow window) {
+        // Hide it at once; the server's list confirms the close.
+        zOrder.remove((Integer) window.id());
+        if (draggingWindow == window.id()) draggingWindow = -1;
+        if (scrollbarWindow == window.id()) scrollbarWindow = -1;
+        sendWindowAction(CaseWindowActionPacket.CLOSE, window.id(), 0);
+        var top = topWindow();
+        if (top != null) {
+            menu.focusWindow(top.id());
+            sendWindowAction(CaseWindowActionPacket.FOCUS, top.id(), 0);
+        }
+    }
+
+    /** Open (or raise, if already open) the item at {@code index} of {@code source}. */
+    private void openWindow(int source, int index, int root, int[] path) {
+        var existing = menu.windowFor(root, path);
+        if (existing != null) {
+            if (zOrder.contains(existing.id())) raiseWindow(existing);
+            return;
+        }
+        sendWindowAction(CaseWindowActionPacket.OPEN, source, index);
+    }
+
+    private static int[] childPath(CaseWindow parent, int cell) {
+        int[] path = new int[parent.depth() + 1];
+        for (int i = 0; i < parent.depth(); i++) path[i] = parent.pathAt(i);
+        path[parent.depth()] = cell;
+        return path;
+    }
+
+    private int anchorAt(CaseWindow window, double mouseX, double mouseY) {
+        if (!insideWindowGrid(window, mouseX, mouseY)) return -1;
+        var view = view(window);
+        int x = (int) (mouseX - view.x - 5) / 18;
+        int y = (int) (mouseY - view.y - 24) / 18 + view.scroll;
+        for (int i = 0; i < window.cells(); i++) {
+            ItemStack stack = window.stack(i);
+            if (!stack.isEmpty() && x >= i % window.columns() && x < i % window.columns() + StashMenu.footprintWidth(stack)
+                    && y >= i / window.columns() && y < i / window.columns() + StashMenu.footprintHeight(stack)) return i;
         }
         return -1;
     }
 
-    private StashDragPlacement.Target caseTarget(double x, double y, ItemStack stack) {
-        return StashDragPlacement.target(x, y, caseX + 5, caseY + 24,
+    private StashDragPlacement.Target windowTarget(CaseWindow window, double x, double y, ItemStack stack) {
+        var view = view(window);
+        return StashDragPlacement.target(x, y, view.x + 5, view.y + 24,
                 StashMenu.footprintWidth(stack), StashMenu.footprintHeight(stack));
     }
 
-    private boolean canLandInCase(StashDragPlacement.Target target, ItemStack stack) {
-        if (!menu.acceptsPopupItem(stack) || target.column() < 0
-                || target.column() + StashMenu.footprintWidth(stack) > menu.openColumns()
-                || target.row() + caseScroll < 0
-                || target.row() + caseScroll + StashMenu.footprintHeight(stack) > menu.openCaseRows()) return false;
-        int index = (target.row() + caseScroll) * menu.openColumns() + target.column();
-        ItemStack existing = menu.caseStack(index);
+    private boolean canLandInWindow(CaseWindow window, StashDragPlacement.Target target, ItemStack stack) {
+        int scroll = view(window).scroll;
+        if (!window.accepts(stack) || target.column() < 0
+                || target.column() + StashMenu.footprintWidth(stack) > window.columns()
+                || target.row() + scroll < 0
+                || target.row() + scroll + StashMenu.footprintHeight(stack) > window.rows()) return false;
+        int index = (target.row() + scroll) * window.columns() + target.column();
+        ItemStack existing = window.stack(index);
         boolean room = existing.isEmpty() || (ItemStack.isSameItemSameTags(existing, stack)
                 && existing.getCount() < existing.getMaxStackSize());
-        return room && menu.canPlaceInCase(index, stack);
+        return room && window.canPlace(index, stack);
     }
 
     private boolean clickCase(double x, double y, int button) {
-        if (!insideCase(x, y)) return false;
-        if (button == 0 && caseScrollbar().contains(x, y)) {
-            beginScrollbarDrag(caseScrollbar(), y, true);
+        var window = windowAt(x, y);
+        if (window == null) return false;
+        raiseWindow(window);
+        var view = view(window);
+        if (button == 0 && windowRows(window) < window.rows() && windowScrollbar(window).contains(x, y)) {
+            var bar = windowScrollbar(window);
+            scrollbarGrab = bar.onThumb(y) ? y - bar.thumbY() : bar.thumbHeight() / 2.0;
+            scrollbarWindow = window.id();
+            view.scroll = bar.rowAt(y, scrollbarGrab);
             return true;
         }
-        if (button == 0 && y < caseY + 20) {
-            if (x >= caseX + caseWidth() - 18) caseButton(StashMenu.CLOSE_CASE_BUTTON);
-            else { draggingCase = true; caseDragX = x - caseX; caseDragY = y - caseY; }
+        if (button == 0 && y < view.y + 20) {
+            if (x >= view.x + windowWidth(window) - 18) closeWindow(window);
+            else { draggingWindow = window.id(); windowDragX = x - view.x; windowDragY = y - view.y; }
             return true;
         }
-        if ((button == 0 || button == 1) && insideCaseGrid(x, y)) {
+        if ((button == 0 || button == 1) && insideWindowGrid(window, x, y)) {
             ItemStack carried = menu.getCarried();
             if (carried.isEmpty()) {
-                int index = caseAnchorAt(x, y);
+                int index = anchorAt(window, x, y);
                 if (index >= 0) {
-                    Slot slot = menu.caseSlot(index);
+                    Slot slot = window.slot(index);
                     slotClicked(slot, slot.index, button, hasShiftDown() ? ClickType.QUICK_MOVE : ClickType.PICKUP);
                 }
             } else {
-                var target = caseTarget(x, y, carried);
-                if (canLandInCase(target, carried)) {
-                    Slot slot = menu.caseSlot((target.row() + caseScroll) * menu.openColumns() + target.column());
-                    slotClicked(slot, slot.index, button, ClickType.PICKUP);
-                }
+                var drop = windowDrop(window, x, y, carried);
+                boolean into = drop != null && drop.color() == DROP_BLUE && !com.minecrafteft.economy.MoneyItem.is(carried);
+                if (drop != null && drop.slot() != null && (button == 0 || !into))
+                    slotClicked(drop.slot(), drop.slot().index, button, ClickType.PICKUP);
             }
         }
         consumePlacementRelease = true;
         return true;
     }
 
-    private void caseScissor(GuiGraphics graphics) {
-        graphics.enableScissor((int) Math.ceil(uiOffsetX + (caseX + 4) * uiScale),
-                (int) Math.ceil(uiOffsetY + (caseY + 23) * uiScale),
-                (int) Math.floor(uiOffsetX + (caseX + 4 + menu.openColumns() * 18) * uiScale),
-                (int) Math.floor(uiOffsetY + (caseY + 23 + caseVisibleRows() * 18) * uiScale));
+    private void windowScissor(GuiGraphics graphics, CaseWindow window) {
+        var view = view(window);
+        graphics.enableScissor((int) Math.ceil(uiOffsetX + (view.x + 4) * uiScale),
+                (int) Math.ceil(uiOffsetY + (view.y + 23) * uiScale),
+                (int) Math.floor(uiOffsetX + (view.x + 4 + window.columns() * 18) * uiScale),
+                (int) Math.floor(uiOffsetY + (view.y + 23 + windowRows(window) * 18) * uiScale));
     }
 
-    private void renderCase(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (!menu.isCaseOpen()) { draggingCase = draggingCaseScrollbar = false; return; }
-        clampCase();
-        // Flush the underlying item batches before drawing an opaque foreground window.
+    /** Short name of an open backpack or secure container. */
+    private Component backpackName(CaseWindow window) {
+        ItemStack host = window.hostStack();
+        if (!host.isEmpty() && host.getItem() instanceof com.minecrafteft.inventory.StorageEquipment)
+            return Component.translatable("bag_short.minecrafteft." + net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(host.getItem()).getPath());
+        for (var item : net.minecraftforge.registries.ForgeRegistries.ITEMS.getValues())
+            if (item instanceof com.minecrafteft.inventory.StorageEquipment pack) {
+                ItemStack probe = new ItemStack(item);
+                if (pack.columns(probe) == window.columns() && pack.rows(probe) == window.rows())
+                    return Component.translatable("bag_short.minecrafteft." + net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(item).getPath());
+            }
+        return Component.translatable("container.minecrafteft.backpack");
+    }
+
+    private void renderWindows(GuiGraphics graphics, int mouseX, int mouseY) {
+        syncWindows();
+        if (zOrder.isEmpty()) { draggingWindow = scrollbarWindow = -1; return; }
+        var hovered = windowAt(mouseX, mouseY);
+        var top = topWindow();
+        for (int order = 0; order < zOrder.size(); order++) {
+            var window = menu.window(zOrder.get(order));
+            renderWindow(graphics, window, windowLayer(order), window == top, window == hovered, mouseX, mouseY);
+        }
+    }
+
+    private void renderWindow(GuiGraphics graphics, CaseWindow window, int layer, boolean focused, boolean hovered, int mouseX, int mouseY) {
+        clampWindow(window);
+        var view = view(window);
+        int caseX = view.x, caseY = view.y, width = windowWidth(window), height = windowHeight(window);
+        // Flush the item batches beneath before drawing an opaque foreground window, and forget their depth:
+        // 3D item models of a lower window could otherwise poke through this one.
         graphics.flush();
+        com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, net.minecraft.client.Minecraft.ON_OSX);
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, CASE_LAYER);
-        graphics.fill(caseX + 3, caseY + 3, caseX + caseWidth() + 3, caseY + caseHeight() + 3, 0x99000000);
-        graphics.fill(caseX, caseY, caseX + caseWidth(), caseY + caseHeight(), 0xFF929DA5);
-        InventoryFrame.grid(graphics,caseX+1,caseY+1,caseWidth()-2,caseHeight()-2);
-        graphics.fill(caseX + 1, caseY + 1, caseX + caseWidth() - 1, caseY + 19, 0xFF35434E);
-        Component name = menu.isBackpackOpen() ? Component.literal("LBT-8005A") : Component.translatable("block.minecrafteft." + menu.openCaseKind().id());
-        float nameScale = Math.min(1F, (caseWidth() - (menu.isBackpackOpen() ? 48F : 70F)) / Math.max(1, font.width(name)));
+        graphics.pose().translate(0, 0, layer);
+        graphics.fill(caseX + 3, caseY + 3, caseX + width + 3, caseY + height + 3, 0x99000000);
+        graphics.fill(caseX, caseY, caseX + width, caseY + height, focused ? 0xFFFFD84A : 0xFF929DA5);
+        InventoryFrame.grid(graphics, caseX + 1, caseY + 1, width - 2, height - 2);
+        graphics.fill(caseX + 1, caseY + 1, caseX + width - 1, caseY + 19, focused ? 0xFF4A4A33 : 0xFF35434E);
+        Component name = window.isBackpack() ? backpackName(window) : Component.translatable("block.minecrafteft." + window.kind().id());
+        float nameScale = Math.min(1F, (width - (window.isBackpack() ? 48F : 70F)) / Math.max(1, font.width(name)));
         graphics.pose().pushPose();
         graphics.pose().translate(caseX + 5, caseY + 6, 0);
         graphics.pose().scale(nameScale, nameScale, 1);
         graphics.drawString(font, name, 0, 0, 0xFFE8EDF2, false);
         graphics.pose().popPose();
-        graphics.drawString(font, menu.openColumns() + "×" + menu.openCaseRows(), caseX + caseWidth() - (menu.isBackpackOpen() ? 42 : 65), caseY + 6, 0xFFCEB46E, false);
-        boolean closeHover = mouseX >= caseX + caseWidth() - 18 && mouseY < caseY + 20 && insideCase(mouseX, mouseY);
-        graphics.drawString(font, "×", caseX + caseWidth() - 13, caseY + 5, closeHover ? 0xFFFF7878 : 0xFFE8EDF2, false);
-        for (int row = 0; row < caseVisibleRows(); row++) for (int column = 0; column < menu.openColumns(); column++) {
+        graphics.drawString(font, window.columns() + "×" + window.rows(), caseX + width - (window.isBackpack() ? 42 : 65), caseY + 6, 0xFFCEB46E, false);
+        boolean closeHover = hovered && mouseX >= caseX + width - 18 && mouseY < caseY + 20;
+        graphics.drawString(font, "×", caseX + width - 13, caseY + 5, closeHover ? 0xFFFF7878 : 0xFFE8EDF2, false);
+        for (int row = 0; row < windowRows(window); row++) for (int column = 0; column < window.columns(); column++) {
             int x = caseX + 5 + column * 18, y = caseY + 24 + row * 18;
             graphics.fill(x - 1, y - 1, x + 17, y + 17, 0xFF637A7B);
             graphics.fill(x, y, x + 16, y + 16, 0xFF182931);
         }
-        caseScissor(graphics);
+        windowScissor(graphics, window);
         try {
-            for (int i = 0; i < menu.openCaseSlots(); i++) {
-                ItemStack stack = menu.caseStack(i);
+            for (int i = 0; i < window.cells(); i++) {
+                ItemStack stack = window.stack(i);
                 if (stack.isEmpty()) continue;
                 int w = StashMenu.footprintWidth(stack), h = StashMenu.footprintHeight(stack);
-                int row = i / menu.openColumns() - caseScroll;
-                if (row >= caseVisibleRows() || row + h <= 0) continue;
-                int x = caseX + 5 + i % menu.openColumns() * 18, y = caseY + 24 + row * 18;
+                int row = i / window.columns() - view.scroll;
+                if (row >= windowRows(window) || row + h <= 0) continue;
+                int x = caseX + 5 + i % window.columns() * 18, y = caseY + 24 + row * 18;
                 int border = !highlightedCategory.isEmpty() && highlightedCategory.equals(StashMenu.gunCategory(stack))
                         ? 0xFF64FF35 : 0xFF929DA5;
                 graphics.fill(x - 1, y - 1, x + w * 18 - 1, y + h * 18 - 1, border);
                 graphics.fill(x, y, x + w * 18 - 2, y + h * 18 - 2, 0xFF182931);
-                renderFootprintPreview(graphics, stack, x + 1, y + 1, w * 18 - 4, h * 18 - 4);
+                boolean opened = window.isBackpack() && menu.windowFor(window.root(), childPath(window, i)) != null;
+                renderFootprintPreview(graphics, stack, x + 1, y + 1, w * 18 - 4, h * 18 - 4, opened);
                 if (stack.getCount() > 1) graphics.renderItemDecorations(font, stack, x, y);
             }
+            if (window.bagGrid() != null)
+                SearchControls.grid(graphics, window.bagGrid(), null, 0, caseX + 5, caseY + 24 - view.scroll * 18);
             ItemStack carried = menu.getCarried();
-            if (!carried.isEmpty() && insideCaseGrid(mouseX, mouseY)) {
-                int w = StashMenu.footprintWidth(carried), h = StashMenu.footprintHeight(carried);
-                var target = caseTarget(mouseX, mouseY, carried);
-                int x = caseX + 5 + target.column() * 18, y = caseY + 24 + target.row() * 18;
-                graphics.fill(x - 1, y - 1, x + w * 18 - 1, y + h * 18 - 1,
-                        canLandInCase(target, carried) ? 0xAA39FF65 : 0xAACD3737);
+            var drop = hovered ? windowDrop(window, mouseX, mouseY, carried) : null;
+            if (drop != null) {
+                graphics.pose().pushPose();
+                graphics.pose().translate(0, 0, 200);
+                fillDrop(graphics, drop);
+                graphics.pose().popPose();
             }
         } finally { graphics.disableScissor(); }
-        if (menu.openCaseRows() > caseVisibleRows()) drawScrollbar(graphics, caseScrollbar(), 0xFFCEB46E);
+        if (window.rows() > windowRows(window)) drawScrollbar(graphics, windowScrollbar(window), 0xFFCEB46E);
         graphics.flush();
         graphics.pose().popPose();
     }
 
-    private void renderCaseTooltip(GuiGraphics graphics, int index, int mouseX, int mouseY) {
-        ItemStack stack = menu.caseStack(index);
-        int x = caseX + 5 + index % menu.openColumns() * 18, y = caseY + 24 + (index / menu.openColumns() - caseScroll) * 18;
+    private void renderCaseTooltip(GuiGraphics graphics, CaseWindow window, int index, int mouseX, int mouseY) {
+        ItemStack stack = window.stack(index);
+        var view = view(window);
+        int x = view.x + 5 + index % window.columns() * 18, y = view.y + 24 + (index / window.columns() - view.scroll) * 18;
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, CASE_LAYER);
+        graphics.pose().translate(0, 0, WINDOW_TOP);
         StashItemTooltip.render(graphics, font, stack, getTooltipFromContainerItem(stack), width, height,
-                (int) (uiOffsetX + x * uiScale), (int) (uiOffsetY + Math.max(y, caseY + 24) * uiScale),
+                (int) (uiOffsetX + x * uiScale), (int) (uiOffsetY + Math.max(y, view.y + 24) * uiScale),
                 (int) (uiOffsetX + (x + StashMenu.footprintWidth(stack) * 18) * uiScale),
-                (int) (uiOffsetY + Math.min(y + StashMenu.footprintHeight(stack) * 18, caseY + 24 + caseVisibleRows() * 18) * uiScale), mouseX, mouseY);
+                (int) (uiOffsetY + Math.min(y + StashMenu.footprintHeight(stack) * 18, view.y + 24 + windowRows(window) * 18) * uiScale), mouseX, mouseY);
         graphics.pose().popPose();
     }
 

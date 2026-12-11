@@ -85,8 +85,10 @@ public final class WeaponCaseBlockEntity extends BlockEntity {
         boolean open = !viewers.isEmpty();
         if (getBlockState().getValue(WeaponCaseBlock.OPEN) != open) {
             level.setBlock(worldPosition, getBlockState().setValue(WeaponCaseBlock.OPEN, open), 3);
-            level.playSound(null, worldPosition, open ? SoundEvents.CHEST_OPEN : SoundEvents.CHEST_CLOSE,
-                    SoundSource.BLOCKS, .6F, .8F);
+            boolean large=((WeaponCaseBlock)getBlockState().getBlock()).kind()==WeaponCaseKind.LARGE;
+            level.playSound(null, worldPosition,large?(open?SoundEvents.IRON_DOOR_OPEN:SoundEvents.IRON_DOOR_CLOSE)
+                            :(open?SoundEvents.CHEST_OPEN:SoundEvents.CHEST_CLOSE),
+                    SoundSource.BLOCKS,large?.9F:.6F,large?.55F:.8F);
         }
     }
     @Override protected void saveAdditional(CompoundTag tag) {

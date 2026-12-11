@@ -8,20 +8,25 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.*;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
-import static com.minecrafteft.farming.SupplyCrateEntity.*;
 
+/** Search/loot screen for any {@link LootInventory} (supply crate, drawers). The grid size travels in the open packet. */
 public final class SupplyCrateMenu extends AbstractContainerMenu {
     public final boolean editor;
     public final Player player;
     public final LoadoutSlots loadout;
-    private final SupplyCrateEntity crate;
+    public final int width,height;
+    private final int SIZE;
+    private final LootInventory crate;
     // Ordinary menu sync contains only revealed stacks. Unknown anchors send dimensions, never item identity.
-    private final SimpleContainer visible=new SimpleContainer(SIZE);
-    private final ContainerData data=new SimpleContainerData(SIZE+3);
-    public SupplyCrateMenu(int id,Inventory inv,FriendlyByteBuf buf) { this(id,inv,null,buf.readBoolean()); }
-    public SupplyCrateMenu(int id,Inventory inv,SupplyCrateEntity crate,boolean editor) {
+    private final SimpleContainer visible;
+    private final ContainerData data;
+    public SupplyCrateMenu(int id,Inventory inv,FriendlyByteBuf buf) { this(id,inv,null,buf.readBoolean(),buf.readByte(),buf.readByte()); }
+    public SupplyCrateMenu(int id,Inventory inv,LootInventory crate,boolean editor) { this(id,inv,crate,editor,crate.width,crate.height); }
+    private SupplyCrateMenu(int id,Inventory inv,LootInventory crate,boolean editor,int width,int height) {
         super(ModContent.SUPPLY_CRATE_MENU.get(),id);
         this.player=inv.player;this.crate=crate;this.editor=editor;
+        this.width=width;this.height=height;this.SIZE=width*height;
+        visible=new SimpleContainer(SIZE);data=new SimpleContainerData(SIZE+3);
         for(int i=0;i<SIZE;i++) addSlot(new Slot(visible,i,-10000,-10000) {
             @Override public boolean mayPlace(ItemStack stack) {return false;}
             @Override public boolean mayPickup(Player p) {return false;}
@@ -29,6 +34,7 @@ public final class SupplyCrateMenu extends AbstractContainerMenu {
         addDataSlots(data);
         LoadoutState.of(player).restoreMelee(player);
         loadout=new LoadoutSlots(inv,this::addSlot,null);
+        addDataSlots(loadout.search);
         refresh();
     }
     private void refresh() {
@@ -43,22 +49,32 @@ public final class SupplyCrateMenu extends AbstractContainerMenu {
         data.set(SIZE,crate.searching()+1);data.set(SIZE+1,crate.progress());data.set(SIZE+2,crate.ownsSearch(this)?1:0);
     }
     @Override public void broadcastChanges() { refresh();super.broadcastChanges(); }
-    public SupplyCrateEntity crate() { return crate; }
+    public LootInventory crate() { return crate; }
+    public int size() { return SIZE; }
+    /** Writes what the client constructor reads. */
+    public static void writeOpen(FriendlyByteBuf buf,LootInventory inventory,boolean editor) {
+        buf.writeBoolean(editor);buf.writeByte(inventory.width);buf.writeByte(inventory.height);
+    }
     public int widthAt(int i) { return data.get(i)&15; }
     public int heightAt(int i) { return (data.get(i)>>4)&15; }
     public boolean unknown(int i) { return (data.get(i)&256)!=0; }
     public int searching() { return data.get(SIZE)-1; }
     public int progress() { return data.get(SIZE+1); }
+    public boolean automaticSearchActive() {
+        if(crate!=null) return crate.ownsSearch(this) && crate.hasUnknown();
+        if(ownsSearch()) for(int i=0;i<SIZE;i++) if(unknown(i)) return true;
+        return false;
+    }
     public boolean ownsSearch() { return data.get(SIZE+2)!=0; }
     public ItemStack shown(int i) { return visible.getItem(i); }
     public int anchor(int cell) {
-        int x=cell%WIDTH,y=cell/WIDTH;
-        for(int i=0;i<SIZE;i++) if(x>=i%WIDTH && x<i%WIDTH+widthAt(i) && y>=i/WIDTH && y<i/WIDTH+heightAt(i)) return i;
+        int x=cell%width,y=cell/width;
+        for(int i=0;i<SIZE;i++) if(x>=i%width && x<i%width+widthAt(i) && y>=i/width && y<i/width+heightAt(i)) return i;
         return -1;
     }
     @Override public boolean stillValid(Player p) {
         return player==p && p.isAlive() && !p.isSpectator() && (!editor || SupplyCrateBlock.editingTool(p))
-                && (crate==null || (!crate.isRemoved() && crate.inReach(p) && p.level().getBlockEntity(crate.getBlockPos())==crate));
+                && (crate==null || crate.valid(p));
     }
     @Override public void removed(Player p) { if(crate!=null) crate.close(this);super.removed(p); }
     @Override public void clicked(int slot,int button,ClickType type,Player p) {
@@ -66,6 +82,7 @@ public final class SupplyCrateMenu extends AbstractContainerMenu {
         super.clicked(slot,button,type,p);
     }
     @Override public boolean clickMenuButton(Player p,int button) {
+        if(button>=81 && button<=83) return loadout.search.toggle(this,button-com.minecrafteft.inventory.ManualSearch.BUTTON);
         if(!stillValid(p)) return false;
         if(button==0) { var s=LoadoutState.of(p);s.hideBackpack=!s.hideBackpack;s.dirty=true;return true; }
         if(button==1 && StashMenu.isGridItem(getCarried())) {setCarried(StashMenu.rotatedCopy(getCarried()));return true;}
@@ -75,6 +92,7 @@ public final class SupplyCrateMenu extends AbstractContainerMenu {
         if(crate==null || !stillValid(p) || index<SIZE || index>=slots.size()) return ItemStack.EMPTY;
         var slot=slots.get(index);
         if(!slot.isActive() || !slot.mayPickup(p) || !slot.hasItem()) return ItemStack.EMPTY;
+        if(com.minecrafteft.inventory.LoadoutRules.phone(slot.getItem())) return ItemStack.EMPTY;
         var rest=slot.getItem().copy();int before=rest.getCount();
         for(int i=0;i<SIZE && !rest.isEmpty();i++) rest.shrink(crate.put(i,rest,rest.getCount()));
         if(rest.getCount()==before) return ItemStack.EMPTY;
@@ -108,7 +126,7 @@ public final class SupplyCrateMenu extends AbstractContainerMenu {
                         int count=crate.item(anchor).getCount();
                         setCarried(crate.take(anchor,half?(count+1)/2:count,editor));
                     }
-                } else {
+                } else if(!com.minecrafteft.inventory.LoadoutRules.phone(carried) || editor) {
                     carried.shrink(crate.put(cell,carried,half?1:carried.getCount()));
                     if(carried.isEmpty()) setCarried(ItemStack.EMPTY);
                 }

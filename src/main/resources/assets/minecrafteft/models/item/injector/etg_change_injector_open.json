@@ -1,0 +1,6 @@
+{
+  "parent": "minecrafteft:item/injector/template_open",
+  "textures": {
+    "color": "minecrafteft:item/injector_etg_change"
+  }
+}

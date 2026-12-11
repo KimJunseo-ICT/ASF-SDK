@@ -39,6 +39,11 @@ public final class ProfileEvents {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void death(LivingDeathEvent e) {
+        // Character experience for a kill (test value), however the killer dealt the blow (melee, gun, arrow).
+        if(e.getSource().getEntity() instanceof ServerPlayer killer && killer!=e.getEntity() && !(killer instanceof net.minecraftforge.common.util.FakePlayer)
+                && !(e.getEntity() instanceof net.minecraft.world.entity.decoration.ArmorStand)) {
+            ProfileData.get(killer).experience(killer,PlayerLevel.KILL);sync(killer);
+        }
         if(e.getEntity() instanceof ServerPlayer player) {
             var data=ProfileData.get(player);data.player(player).putLong("LifeTicks",0);data.setDirty();MOVEMENT.remove(player);sync(player);
         }

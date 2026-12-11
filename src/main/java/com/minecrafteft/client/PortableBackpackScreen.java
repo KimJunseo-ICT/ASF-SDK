@@ -1,6 +1,6 @@
 package com.minecrafteft.client;
 
-import com.minecrafteft.inventory.DayPackItem;
+
 import com.minecrafteft.inventory.PortableBackpackMenu;
 import com.minecrafteft.stash.StashMenu;
 import net.minecraft.client.gui.GuiGraphics;
@@ -22,20 +22,22 @@ public final class PortableBackpackScreen extends AbstractContainerScreen<Portab
     }
     private double ux(double x) { return (x-ox)/scale; }
     private double uy(double y) { return (y-oy)/scale; }
+    private int columns() {return menu.contents.size().width();}
+    private int rows() {return menu.contents.size().height();}
     private int gx() { return leftPos+444; }
     private int gy() { return topPos+60; }
-    private boolean inBag(double x,double y) { return x>=gx() && x<gx()+72 && y>=gy() && y<gy()+90; }
+    private boolean inBag(double x,double y) { return x>=gx() && x<gx()+columns()*18 && y>=gy() && y<gy()+rows()*18; }
     private StashDragPlacement.Target target(double x,double y,ItemStack stack) {
         return StashDragPlacement.target(x,y,gx(),gy(),StashMenu.footprintWidth(stack),StashMenu.footprintHeight(stack));
     }
     private boolean fits(StashDragPlacement.Target target,ItemStack stack) {
-        return target.inside(StashMenu.footprintWidth(stack),StashMenu.footprintHeight(stack),DayPackItem.WIDTH,DayPackItem.HEIGHT)
-                && menu.contents.canPlace(target.index(DayPackItem.WIDTH),stack);
+        return target.inside(StashMenu.footprintWidth(stack),StashMenu.footprintHeight(stack),columns(),rows())
+                && menu.contents.canPlace(target.index(columns()),stack);
     }
     private Slot slotAt(double x,double y,ItemStack carried) {
         if(!inBag(x,y)) return panel.slotAt(x,y,carried);
-        if(!carried.isEmpty()) { var target=target(x,y,carried);return fits(target,carried)?menu.bagSlots.get(target.index(DayPackItem.WIDTH)):null; }
-        int cell=(int)(y-gy())/18*DayPackItem.WIDTH+(int)(x-gx())/18;
+        if(!carried.isEmpty()) { var target=target(x,y,carried);return fits(target,carried)?menu.bagSlots.get(target.index(columns())):null; }
+        int cell=(int)(y-gy())/18*columns()+(int)(x-gx())/18;
         int anchor=menu.contents.anchorAt(cell);return menu.bagSlots.get(anchor<0?cell:anchor);
     }
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my) {
@@ -53,20 +55,21 @@ public final class PortableBackpackScreen extends AbstractContainerScreen<Portab
         LoadoutPanel.small(g,Component.translatable("container.minecrafteft.loadout").getString(),leftPos+16,topPos+10,.85F,0xFFE8EDF2);
         g.fill(leftPos+386,topPos+10,leftPos+387,topPos+280,0xFF46515A);
         LoadoutPanel.small(g,title.getString(),leftPos+408,topPos+10,Math.min(.85F,176F/Math.max(1,font.width(title))),0xFFE8EDF2);
-        LoadoutPanel.small(g,"4 × 5",leftPos+408,topPos+26,.85F,0xFF9EABB5);
-        for(int i=0;i<20;i++) InventoryFrame.panel(g,gx()+i%4*18-1,gy()+i/4*18-1,18,18);
-        for(int i=0;i<20;i++) {
+        LoadoutPanel.small(g,columns()+" × "+rows(),leftPos+408,topPos+26,.85F,0xFF9EABB5);
+        for(int i=0;i<menu.contents.size().cells();i++) InventoryFrame.panel(g,gx()+i%columns()*18-1,gy()+i/columns()*18-1,18,18);
+        for(int i=0;i<menu.contents.size().cells();i++) {
             var stack=menu.contents.getStackInSlot(i);if(stack.isEmpty()) continue;
-            int x=gx()+i%4*18,y=gy()+i/4*18,w=StashMenu.footprintWidth(stack)*18-2,h=StashMenu.footprintHeight(stack)*18-2;
+            int x=gx()+i%columns()*18,y=gy()+i/columns()*18,w=StashMenu.footprintWidth(stack)*18-2,h=StashMenu.footprintHeight(stack)*18-2;
             InventoryFrame.panel(g,x-1,y-1,w+2,h+2);
             if(StashMenu.isGridItem(stack)) InventoryItemPreview.footprint(g,stack,x+1,y+1,w-2,h-2,false);
             else LoadoutPanel.stack(g,stack,x+1,y+1,w-2,h-2);
         }
+        SearchControls.grid(g,menu.contents,null,0,gx(),gy());
         if(!carried.isEmpty() && inBag(mx,my)) {
             var target=target(mx,my,carried);int x=gx()+target.column()*18,y=gy()+target.row()*18;
             g.fill(x,y,x+StashMenu.footprintWidth(carried)*18-2,y+StashMenu.footprintHeight(carried)*18-2,fits(target,carried)?0x9939D873:0x99D14F4F);
         }
-        if(StashMenu.isGridItem(carried)) LoadoutPanel.small(g,Component.translatable("screen.minecrafteft.rotate_hint").getString(),leftPos+408,topPos+170,.85F,0xFF94FF75);
+        if(StashMenu.isGridItem(carried)) LoadoutPanel.small(g,Component.translatable("screen.minecrafteft.rotate_hint").getString(),leftPos+408,gy()+rows()*18+10,.85F,0xFF94FF75);
         if(!carried.isEmpty()) {
             g.pose().pushPose();g.pose().translate(0,0,1500);InventoryItemPreview.carried(g,carried,mx,my);g.flush();g.pose().popPose();
         }

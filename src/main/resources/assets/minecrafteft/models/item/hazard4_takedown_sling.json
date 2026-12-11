@@ -1,0 +1,13 @@
+{
+  "parent": "builtin/entity",
+  "textures": { "particle": "minecrafteft:item/takedown_atlas" },
+  "display": {
+    "gui": {"rotation":[0,0,0],"translation":[0,0,0],"scale":[1,1,1]},
+    "ground": {"rotation":[0,15,0],"translation":[0,3,0],"scale":[0.6,0.6,0.6]},
+    "fixed": {"rotation":[0,180,0],"translation":[0,0,0],"scale":[0.95,0.95,0.95]},
+    "thirdperson_righthand": {"rotation":[0,0,0],"translation":[0,1.5,1],"scale":[0.7,0.7,0.7]},
+    "thirdperson_lefthand": {"rotation":[0,0,0],"translation":[0,1.5,1],"scale":[0.7,0.7,0.7]},
+    "firstperson_righthand": {"rotation":[0,-28,3],"translation":[0,1,0],"scale":[0.62,0.62,0.62]},
+    "firstperson_lefthand": {"rotation":[0,-28,3],"translation":[0,1,0],"scale":[0.62,0.62,0.62]}
+  }
+}

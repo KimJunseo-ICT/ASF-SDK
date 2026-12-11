@@ -7,16 +7,17 @@ import org.joml.Vector3f;
 /** The entire performance is sampled from use time, including on the first frame after a hand switch. */
 public final class Ai2Motion {
     static final float HINGE_Y = .173F, HINGE_Z = .057F;
-    private static final float OPEN_DEGREES = -132;
+    private static final float LIFT = 1.64F, UNCAP = 2.32F;
     static final float LATCH_Y = -.168F;
-    static final float NEEDLE_LENGTH = .137F;
-    static final float TRAY_X = .012F, TRAY_Y = .039F, TRAY_Z = .040F;
+    static final float NEEDLE_LENGTH = .074F;
+    static final float TRAY_X = -.004F, TRAY_Y = .124F, TRAY_Z = .020F;
     static final float ARM_SCALE = .65F;
     private static final float RAD = (float) (Math.PI / 180);
 
     public record Pose(Vector3f left, Vector3f right, Vector3f kit, Quaternionf kitRotation,
                        float lid, Vector3f syringe, Quaternionf syringeRotation,
-                       float plunger, boolean syringeVisible) {}
+                       float plunger, boolean syringeVisible, float capDistance,
+                       SalewaMotion.Transform looseCap) {}
 
     // Seconds, case position, then yaw, pitch and roll in degrees. Slopes are limited
     // at reversals and holds so the shell settles without drifting through its grip.
@@ -66,7 +67,11 @@ public final class Ai2Motion {
         Quaternionf rotation = new Quaternionf().rotationYXZ(
                 channel(caseTrack, i, 4, t) * RAD, channel(caseTrack, i, 5, t) * RAD, channel(caseTrack, i, 6, t) * RAD);
 
-        float lid = ease(.68F, 1.20F, t) * (1 - ease(2.05F, 2.47F, t));
+        // Turn the top hinge towards the working hand while presenting the tray.
+        float present = ease(.28F, .86F, t) * (1 - ease(1.72F, 2.39F, t));
+        rotation.rotateZ(-.91F * present);
+        kit.add(.036F * present, -.014F * present, -.035F * present);
+        float lid = ease(.68F, 1.20F, t) * (1 - ease(1.95F, 2.37F, t));
         Vector3f support = local(kit, rotation, -.068F, -.097F, -.030F);
         Vector3f parked = new Vector3f(-.46F, -.68F, -.43F);
         support.lerp(parked, 1 - ease(.03F, .53F, t) + ease(5.64F, 5.85F, t));
@@ -76,12 +81,14 @@ public final class Ai2Motion {
         rotation.transform(latch).add(kit);
         // Positive local X runs from needle to thumb. The red barrel rises clear
         // of the rim before the wrist turns or the supporting hand closes the case.
-        float lift = ease(1.64F, 1.87F, t);
-        float draw = ease(1.76F, 2.30F, t);
-        Vector3f free = local(kit, rotation, TRAY_X, TRAY_Y, TRAY_Z + .096F * lift);
-        free.lerp(new Vector3f(.247F, -.109F, -.56F), draw);
-        Quaternionf freeRotation = new Quaternionf(rotation).slerp(
-                new Quaternionf().rotationYXZ(-.28F, .14F, .30F), draw);
+        float lift = ease(LIFT, 1.88F, t);
+        float draw = ease(1.79F, 2.17F, t);
+        var tray = new SalewaMotion.Transform(kit,rotation).local(Ai2CaseShape.stowed());
+        var free = tray.point(0, 0, .13F * lift);
+        float drawTime = SalewaMotion.RELEASE + (t - UNCAP);
+        var wrist = SalewaMotion.drawSyringe(drawTime);
+        free.lerp(wrist.position(), draw);
+        Quaternionf freeRotation = tray.rotation().slerp(wrist.rotation(), draw);
 
         // The target is a point on the working-hand-facing side of the actual skin arm.
         // Its surface, shaft and hand share the arm's roll, scale and breathing motion.
@@ -92,7 +99,7 @@ public final class Ai2Motion {
         float gap = .104F * (1 - ease(2.73F, 2.97F, t)) - .012F * ease(2.95F, 3, t)
                 + .145F * ease(5, 5.23F, t);
         Vector3f aimed = surface.fma(NEEDLE_LENGTH + gap, outward);
-        float aim = ease(2.23F, 2.72F, t);
+        float aim = ease(2.40F, 2.76F, t);
         Vector3f syringe = free.lerp(aimed, aim);
         Quaternionf syringeRotation = freeRotation.slerp(supportRotation, aim);
 
@@ -106,7 +113,7 @@ public final class Ai2Motion {
 
         Vector3f right = new Vector3f(idleGrip).lerp(latch, ease(.32F, .68F, t));
         // Release the rising lower edge, then bring the hand around the side of the open tray.
-        right.lerp(local(kit, rotation, .195F, .125F, .150F), ease(1.03F, 1.31F, t));
+        right.lerp(local(kit, rotation, .140F, .214F, .166F), ease(1.03F, 1.31F, t));
         Vector3f grip = syringeGrip(syringe, syringeRotation, draw);
         right.lerp(grip, ease(1.22F, 1.61F, t));
         if (t > 5.52F) {
@@ -115,7 +122,8 @@ public final class Ai2Motion {
             right = releasedHand.lerp(idleGrip, ease(5.55F, 5.76F, t));
         }
         return new Pose(support, right, kit, rotation, lid, syringe, syringeRotation,
-                ease(3, 5, t), t < 5.95F && (lid > 0 || lift > 0));
+                ease(3, 5, t), t >= LIFT && t < 5.95F, .052F * SalewaMotion.capOff(drawTime),
+                SalewaMotion.ejectedCap(t - UNCAP, .0655F, .052F));
     }
 
     private static Vector3f syringeGrip(Vector3f syringe, Quaternionf rotation, float draw) {
@@ -139,12 +147,11 @@ public final class Ai2Motion {
     }
 
     static Quaternionf lidRotation(float open) {
-        return new Quaternionf().rotationX(OPEN_DEGREES * RAD * open);
+        return Ai2CaseShape.opening(open).getNormalizedRotation(new Quaternionf());
     }
 
     static Vector3f lidPoint(float open, float x, float y, float z) {
-        Vector3f offset = new Vector3f(x, y - HINGE_Y, z - HINGE_Z);
-        return lidRotation(open).transform(offset).add(0, HINGE_Y, HINGE_Z);
+        return Ai2CaseShape.opening(open).transformPosition(new Vector3f(x, y, z));
     }
 
     private static Vector3f local(Vector3f origin, Quaternionf rotation, float x, float y, float z) {

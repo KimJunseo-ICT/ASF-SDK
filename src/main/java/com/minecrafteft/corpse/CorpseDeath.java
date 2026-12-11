@@ -28,7 +28,7 @@ public final class CorpseDeath {
     static net.minecraft.resources.ResourceLocation takeGunId(net.minecraft.world.damagesource.DamageSource source) {
         return gunHits.remove(source);
     }
-    @SubscribeEvent(priority=EventPriority.LOWEST)
+    @SubscribeEvent(priority=EventPriority.LOW)
     public static void remember(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || player.isSpectator()) return;
         var body=CorpseEntity.capture(player);
@@ -42,7 +42,7 @@ public final class CorpseDeath {
         DogtagItem.recordDeath(tag,player,event.getSource(),takeGunId(event.getSource()));
         body.loot.copy(CorpseInventory.DOGTAG,tag);
         body.loot.copy(CorpseInventory.BAG,state.equipment.getStackInSlot(LoadoutState.BACKPACK));
-        body.loot.copy(CorpseInventory.POUCH,state.equipment.getStackInSlot(LoadoutState.SECURE));
+        // The secure container and the phone stay with the player through death; the body never holds them.
         for (int i=0;i<state.recovery.getSlots();i++) body.loot.copy(CorpseInventory.RECOVERY+i,state.recovery.getStackInSlot(i));
         body.loot.copy(CorpseInventory.CURSOR,player.containerMenu.getCarried());
         for (int i=0;i<4;i++) body.loot.copy(CorpseInventory.CRAFT+i,player.inventoryMenu.getSlot(i+1).getItem());
@@ -59,7 +59,7 @@ public final class CorpseDeath {
         if (!player.serverLevel().addFreshEntity(body)) {
             if (!player.level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_KEEPINVENTORY)) {
                 for (var handler:List.of(state.equipment,state.recovery)) for (int i=0;i<handler.getSlots();i++) {
-                    if (handler==state.equipment && i==LoadoutState.MELEE) continue;
+                    if (handler==state.equipment && (i==LoadoutState.MELEE || i==LoadoutState.SECURE || i==LoadoutState.PHONE)) continue;
                     var stack=handler.extractItem(i,Integer.MAX_VALUE,false);
                     if (!stack.isEmpty()) event.getDrops().add(new ItemEntity(player.level(),player.getX(),player.getY(),player.getZ(),stack));
                 }
@@ -76,10 +76,11 @@ public final class CorpseDeath {
             if (!net.minecraft.world.item.enchantment.EnchantmentHelper.hasVanishingCurse(snapshot))
                 snapshot.setCount(retained+claimed);
         }
+        body.loot.conceal();
         player.getInventory().clearContent();
         player.containerMenu.setCarried(ItemStack.EMPTY);
         for (int i=1;i<=4;i++) player.inventoryMenu.getSlot(i).set(ItemStack.EMPTY);
-        for (int i=0;i<state.equipment.getSlots();i++) if (i!=LoadoutState.MELEE) state.equipment.setStackInSlot(i,ItemStack.EMPTY);
+        for (int i=0;i<state.equipment.getSlots();i++) if (i!=LoadoutState.MELEE && i!=LoadoutState.SECURE && i!=LoadoutState.PHONE) state.equipment.setStackInSlot(i,ItemStack.EMPTY);
         for (int i=0;i<state.recovery.getSlots();i++) state.recovery.setStackInSlot(i,ItemStack.EMPTY);
     }
 

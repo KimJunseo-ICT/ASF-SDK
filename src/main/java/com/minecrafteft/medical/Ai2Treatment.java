@@ -32,7 +32,7 @@ public final class Ai2Treatment {
     }
     public static TreatmentPlan plan(LivingEntity entity,ItemStack stack,MedikitType type) {
         boolean needsHealth=entity instanceof net.minecraft.world.entity.player.Player player
-                ?player.getCapability(com.minecrafteft.vitals.VitalProvider.CAPABILITY).map(v->v.health()<com.minecrafteft.vitals.VitalState.MAX_HEALTH).orElse(false)
+                ?player.getCapability(com.minecrafteft.vitals.VitalProvider.CAPABILITY).map(v->v.health()<v.maxHealth()).orElse(false)
                 :entity.getHealth()<entity.getMaxHealth();
         return TreatmentPlan.choose(type,stack.getMaxDamage()-stack.getDamageValue(),com.minecrafteft.status.StatusProvider.of(entity),needsHealth);
     }

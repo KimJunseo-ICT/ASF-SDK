@@ -8,7 +8,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
@@ -27,12 +26,11 @@ public final class CreativeCategorySidebar extends AbstractWidget {
     private int selected=-1,firstRow;
     private boolean wasActive,dragging;
     private final Component[] labels={Component.translatable("category.minecrafteft.structures"),
-            Component.translatable("category.minecrafteft.storage"),Component.translatable("category.minecrafteft.special"),
-            Component.translatable("category.minecrafteft.medical"),Component.translatable("category.minecrafteft.backpacks")};
-    private static final String[] ICON_NAMES={"structures","storage","special","medical","backpacks"};
-    private static final ResourceLocation[] ICONS=java.util.Arrays.stream(ICON_NAMES)
-            .map(name -> ResourceLocation.fromNamespaceAndPath(MinecraftEFTMod.MOD_ID,"textures/gui/categories/"+name+".png"))
-            .toArray(ResourceLocation[]::new);
+            Component.translatable("category.minecrafteft.storage"),Component.translatable("category.minecrafteft.backpacks"),
+            Component.translatable("category.minecrafteft.medical"),Component.translatable("category.minecrafteft.secure_containers"),
+            Component.translatable("category.minecrafteft.dogtags"),
+            Component.translatable("category.minecrafteft.special")};
+    private static final String[] ICON_NAMES={"structure","case","bag","med_item","secure_container","dogtag","special_item"};
 
     private CreativeCategorySidebar(CreativeModeInventoryScreen screen) {
         super(screen.getGuiLeft()-45,screen.getGuiTop(),44,screen.getYSize(),Component.translatable("category.minecrafteft.title"));
@@ -75,11 +73,12 @@ public final class CreativeCategorySidebar extends AbstractWidget {
         var menu=screen.getMenu();
         menu.items.clear();
         for(ItemStack stack:ModContent.MAIN_TAB.get().getDisplayItems()) {
-            int category=(stack.is(ModContent.SUPPLY_CRATE_ITEM.get()) || stack.is(ModContent.FODS.get()))?0:stack.getItem() instanceof net.minecraft.world.item.BlockItem item
+            int category=(stack.getItem() instanceof com.minecrafteft.farming.SupplyCrateItem || stack.is(ModContent.DRAWER.get()) || stack.getItem() instanceof com.minecrafteft.farming.LootBoxItem || stack.is(ModContent.FODS.get()))?0:stack.getItem() instanceof net.minecraft.world.item.BlockItem item
                     && item.getBlock() instanceof com.minecrafteft.block.PersonalStashBlock?0:
                     (stack.getItem() instanceof com.minecrafteft.block.WeaponCaseItem item && !item.kind().marking().isEmpty())
-                    || stack.getItem() instanceof com.minecrafteft.inventory.DogtagItem?2:
-                    stack.getItem() instanceof com.minecrafteft.medical.MedikitItem || stack.getItem() instanceof com.minecrafteft.status.SimpleTreatmentItem?3:stack.is(ModContent.DAY_PACK.get())?4:1;
+                    ?6:stack.getItem() instanceof com.minecrafteft.inventory.DogtagItem?5:
+                    stack.getItem() instanceof com.minecrafteft.inventory.SecureContainerItem?4:
+                    stack.getItem() instanceof com.minecrafteft.medical.InjectorItem || stack.getItem() instanceof com.minecrafteft.medical.MedikitItem || stack.getItem() instanceof com.minecrafteft.status.SimpleTreatmentItem?3:stack.getItem() instanceof com.minecrafteft.inventory.DayPackItem?2:1;
             if(selected<0 || selected==category) menu.items.add(stack.copy());
         }
         menu.scrollTo(0);
@@ -105,11 +104,8 @@ public final class CreativeCategorySidebar extends AbstractWidget {
         for(int row=0;row<rows();row++) {
             int category=firstRow+row,by=y+6+row*28;
             boolean hover=mouseX>=x+11 && mouseX<x+width-4 && mouseY>=by && mouseY<by+27;
-            graphics.fill(x+11,by,x+width-4,by+27,selected==category?0xFF638DA4:hover?0xFFAAAAAA:0xFF888888);
-            graphics.fill(x+11,by,x+width-4,by+1,0xFFF0F0F0);
-            graphics.fill(x+11,by+26,x+width-4,by+27,0xFF444444);
-            graphics.setColor(1,1,1,1);
-            CategoryIconRenderer.draw(graphics,ICON_NAMES[category],x+14,by+3,22,22);
+            if(selected==category || hover) graphics.fill(x+10,by-1,x+width-3,by+28,selected==category?0xFF9FD4E9:0xFFC7D5DE);
+            CategoryArtwork.draw(graphics,ICON_NAMES[category],x+11,by,27);
         }
     }
     @Override public boolean mouseClicked(double x,double y,int button) {

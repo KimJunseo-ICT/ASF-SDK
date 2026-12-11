@@ -1,6 +1,6 @@
 {
   "elements": [],
   "textures": {
-    "particle": "minecrafteft:block/weapon_case_atlas"
+    "particle": "minecrafteft:block/large_weapon_case_atlas"
   }
 }

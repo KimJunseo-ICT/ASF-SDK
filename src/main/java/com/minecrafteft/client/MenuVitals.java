@@ -12,7 +12,8 @@ final class MenuVitals {
     private MenuVitals() { }
     static void draw(GuiGraphics g,Player player,int x,int y,int width,int height,boolean detailed) {
         var state=player.getCapability(VitalProvider.CAPABILITY).resolve().orElse(null);
-        double hp=state==null?100:state.health(),fraction=hp/VitalState.MAX_HEALTH;
+        double hp=state==null?100:state.health(),maximum=state==null?100:state.maxHealth(),fraction=hp/maximum;
+        double maxStamina=state==null?VitalState.MAX_STAMINA:state.maxStamina();
         double stamina=state==null?VitalState.MAX_STAMINA:state.stamina();
         int color=fraction>.5?0xFFB8D9BD:fraction>.2?0xFFE5C86B:0xFFEF615A;
         InventoryFrame.panel(g,x,y,width,height);
@@ -32,16 +33,16 @@ final class MenuVitals {
         }
         int numeric=y+waveform+(detailed?14:9),bar=numeric+(detailed?15:10);
         if(detailed) VitalHud.icon(g,VitalHud.statusIcon("health"),x+10,numeric-2,12);
-        centered(g,String.format(Locale.ROOT,"%.1f / %.0f",hp,VitalState.MAX_HEALTH),x+width/2,numeric,detailed?.85F:.7F);
+        centered(g,String.format(Locale.ROOT,"%.1f / %.0f",hp,maximum),x+width/2,numeric,detailed?.85F:.7F);
         meter(g,x+margin,bar,traceW,detailed?12:8,fraction,color,detailed?.8F:.65F);
         int staminaNumeric=bar+25,staminaBar=staminaNumeric+15;
         if(detailed) {
             VitalHud.icon(g,VitalHud.statusIcon("stamina"),x+10,staminaNumeric-2,12);
-            centered(g,String.format(Locale.ROOT,"%.1f / %.0f",stamina,VitalState.MAX_STAMINA),x+width/2,staminaNumeric,.8F);
-            meter(g,x+margin,staminaBar,traceW,12,stamina/VitalState.MAX_STAMINA,0xFF328BFF,.8F);
+            centered(g,String.format(Locale.ROOT,"%.1f / %.0f",stamina,maxStamina),x+width/2,staminaNumeric,.8F);
+            meter(g,x+margin,staminaBar,traceW,12,stamina/maxStamina,0xFF328BFF,.8F);
         }
-        row(g,"energy",state==null?100:state.energy(),x+margin,detailed?staminaBar+26:y+height-20,traceW,detailed?10:6,0xFFE7CE77,detailed?.75F:.55F);
-        row(g,"hydration",state==null?100:state.hydration(),x+margin,detailed?staminaBar+46:y+height-8,traceW,detailed?10:6,0xFF71C5FF,detailed?.75F:.55F);
+        row(g,"energy",state==null?100:state.energy(),x+margin,detailed?staminaBar+26:y+height-22,traceW,detailed?10:6,0xFFE7CE77,detailed?.75F:.55F);
+        row(g,"hydration",state==null?100:state.hydration(),x+margin,detailed?staminaBar+46:y+height-11,traceW,detailed?10:6,0xFF71C5FF,detailed?.75F:.55F);
         if(detailed) {
             int bpm=(int)Math.round(InventoryVitalWaveform.nominalBpm(fraction)+Math.sin(now*1.3)*2);
             label(g,"temperature","36.6 °C",x+8,y+height-40);
@@ -59,10 +60,10 @@ final class MenuVitals {
     }
     private static void meter(GuiGraphics g,int x,int y,int w,int h,double value,int color,float size) {
         value=Math.max(0,Math.min(1,value));VitalHud.gauge(g,x,y,w,h,value,color);
-        centered(g,(int)Math.ceil(value*100)+"%",x+w/2,y+(h-7)/2,size);
+        centered(g,(int)Math.ceil(value*100)+"%",x+w/2,y+Math.round((h-Minecraft.getInstance().font.lineHeight*size)/2F),size);
     }
     private static void row(GuiGraphics g,String icon,double value,int x,int y,int width,int h,int color,float size) {
         VitalHud.icon(g,VitalHud.statusIcon(icon),x,y-2,10);
-        meter(g,x+24,y,width-24,h,value/100,value<=10?0xFFEF615A:color,size);
+        meter(g,x+13,y,width-13,h,value/100,value<=10?0xFFEF615A:color,size);
     }
 }

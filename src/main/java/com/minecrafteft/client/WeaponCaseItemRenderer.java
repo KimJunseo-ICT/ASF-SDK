@@ -19,10 +19,12 @@ public final class WeaponCaseItemRenderer extends BlockEntityWithoutLevelRendere
         return instance;
     }
     @Override public void renderByItem(ItemStack stack,ItemDisplayContext context,PoseStack pose,MultiBufferSource buffers,int light,int overlay) {
+        var kind=WeaponCaseKind.of(stack);
         pose.pushPose();
-        pose.translate(.024,.388,.276);
-        pose.scale(.56F,.56F,.56F);
-        WeaponCaseRenderer.renderCaseModel(pose,buffers,WeaponCaseKind.of(stack),0,light);
+        // Centre each case in the item cube: small 1.70 x .38 x .80, large 2.70 x 1.10 x 1.60.
+        if(kind.small()) { pose.translate(.024,.388,.276); pose.scale(.56F,.56F,.56F); }
+        else { pose.translate(.014,.302,.212); pose.scale(.36F,.36F,.36F); }
+        WeaponCaseRenderer.renderCaseModel(pose,buffers,kind,0,light);
         pose.popPose();
     }
 }

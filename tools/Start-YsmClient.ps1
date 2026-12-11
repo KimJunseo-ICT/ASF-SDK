@@ -2,12 +2,16 @@ param(
     [Parameter(Mandatory=$true)][string]$ModJar,
     [string]$InstallRoot = (Join-Path $env:USERPROFILE 'curseforge\minecraft\Install'),
     [string]$ForgeProfile = 'forge-47.4.10',
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    # Optional, for a second local test profile (see Start-SecondClient.ps1). Defaults keep the usual run-ysm / Dev.
+    [string]$GameDir = 'run-ysm',
+    [string]$Username = 'Dev',
+    [string]$Uuid = '8cfa228e5b56392aaef18c85cb0e8afa'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$gameRoot = Join-Path $projectRoot 'run-ysm'
+$gameRoot = Join-Path $projectRoot $GameDir
 $libraryRoot = Join-Path $InstallRoot 'libraries'
 $java = Join-Path $InstallRoot 'runtime\java-runtime-gamma\windows-x64\java-runtime-gamma\bin\java.exe'
 $forgeJson = Join-Path $InstallRoot "versions\$ForgeProfile\$ForgeProfile.json"
@@ -71,6 +75,7 @@ $natives = Join-Path $gameRoot 'natives'
 [IO.Directory]::CreateDirectory($mods) | Out-Null
 [IO.Directory]::CreateDirectory($natives) | Out-Null
 $copies = @(
+    @((Join-Path $projectRoot 'local-maven\software\bernie\geckolib\geckolib-forge-1.20.1\4.8\geckolib-forge-1.20.1-4.8.jar'), 'geckolib-forge-1.20.1-4.8.jar'),
     @([IO.Path]::GetFullPath($ModJar), 'minecrafteft-test.jar'),
     @((Join-Path $projectRoot 'local-maven\local\ysm\ysm-forge-1.20.1\2.6.5\ysm-forge-1.20.1-2.6.5.jar'), 'ysm-2.6.5-forge+mc1.20.1-release.jar'),
     @((Join-Path $projectRoot 'libs\tacz-forge-1.20.1-1.2.0-hotfix.jar'), 'tacz-forge-1.20.1-1.2.0-hotfix.jar')
@@ -135,8 +140,8 @@ foreach ($argument in $forge.arguments.game) {
     $arguments += $argument
 }
 $arguments += @('--gameDir',$gameRoot,'--assetsDir',(Join-Path $InstallRoot 'assets'),
-    '--assetIndex',[string]$base.assetIndex.id,'--username','Dev','--accessToken','0',
-    '--uuid','8cfa228e5b56392aaef18c85cb0e8afa','--userType','legacy',
+    '--assetIndex',[string]$base.assetIndex.id,'--username',$Username,'--accessToken','0',
+    '--uuid',$Uuid,'--userType','legacy',
     '--version',$ForgeProfile,'--versionType','release')
 $argumentsFile = Join-Path $gameRoot 'launch.args'
 [IO.File]::WriteAllLines($argumentsFile,@($arguments | ForEach-Object { Quote-JavaArgument $_ }),[Text.UTF8Encoding]::new($false))
@@ -144,7 +149,7 @@ Write-Output "Regular Forge profile: $ForgeProfile (development build remains Fo
 Write-Output "Java: $java"
 Write-Output "Game folder: $gameRoot"
 Write-Output "Shared models: $models"
-Write-Output 'Original YSM, TACZ and the current Minecraft EFT build are prepared.'
+Write-Output 'YSM, TACZ, GeckoLib and the current Minecraft EFT build are prepared.'
 if ($PrepareOnly) { return }
 $previousJavaHome = $env:JAVA_HOME
 $previousJavaPath = $env:PATH

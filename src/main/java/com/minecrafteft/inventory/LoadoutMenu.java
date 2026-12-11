@@ -6,6 +6,7 @@ import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
 
 public class LoadoutMenu extends AbstractContainerMenu {
+    public static final int DESTROY_CARRIED=2;
     public final LoadoutSlots loadout;
     public LoadoutMenu(int id,Inventory inventory) {
         this(ModContent.LOADOUT_MENU.get(),id,inventory);
@@ -13,13 +14,22 @@ public class LoadoutMenu extends AbstractContainerMenu {
     protected LoadoutMenu(MenuType<?> type,int id,Inventory inventory) {
         super(type,id);LoadoutState.of(inventory.player).restoreMelee(inventory.player);
         loadout=new LoadoutSlots(inventory,this::addSlot,null);
+        addDataSlots(loadout.search);
     }
+    @Override public void removed(Player player) {loadout.search.closed();super.removed(player);}
     @Override public boolean stillValid(Player player) { return player.isAlive() && !player.isSpectator(); }
     @Override public void clicked(int index,int button,ClickType type,Player player) {
         if(LoadoutSlots.blockedClick(this,index,button,type,player)) return;
         super.clicked(index,button,type,player);
     }
     @Override public boolean clickMenuButton(Player player,int button) {
+        if(button==DESTROY_CARRIED) {
+            if(getClass()!=LoadoutMenu.class || !player.isCreative() || player.containerMenu!=this || !stillValid(player) || getCarried().isEmpty()) return false;
+            setCarried(ItemStack.EMPTY);
+            broadcastChanges();
+            return true;
+        }
+        if(button>=81 && button<=83) return loadout.search.toggle(this,button-com.minecrafteft.inventory.ManualSearch.BUTTON);
         if(button==0) { var state=LoadoutState.of(player);state.hideBackpack=!state.hideBackpack;state.dirty=true;return true; }
         if(button==1 && com.minecrafteft.stash.StashMenu.isGridItem(getCarried())) { setCarried(com.minecrafteft.stash.StashMenu.rotatedCopy(getCarried()));return true; }
         return false;
@@ -34,7 +44,7 @@ public class LoadoutMenu extends AbstractContainerMenu {
             var state=LoadoutState.of(player);
             if(index>=3) {
                 var equipmentTargets=new java.util.ArrayList<Slot>();equipmentTargets.addAll(loadout.hotbar.subList(0,3));equipmentTargets.addAll(loadout.armor);
-                equipmentTargets.addAll(java.util.List.of(loadout.melee,loadout.bag,loadout.pouch));
+                equipmentTargets.addAll(java.util.List.of(loadout.melee,loadout.bag,loadout.pouch,loadout.offhand));
                 for(Slot target:equipmentTargets) if(!original.isEmpty() && !target.hasItem() && target.mayPlace(original)) {
                     target.set(original.copyWithCount(1));original.shrink(1);break;
                 }

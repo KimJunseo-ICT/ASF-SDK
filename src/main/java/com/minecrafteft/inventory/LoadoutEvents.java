@@ -32,10 +32,16 @@ public final class LoadoutEvents {
     public static void sync(ServerPlayer player) {
         var state=LoadoutState.of(player);ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->player),new LoadoutSyncPacket(state.save()));state.dirty=false;
     }
+    /** The off hand is the phone's: the swap key (F) shows or hides the phone in the left hand instead of swapping. */
+    @SubscribeEvent public static void phoneOffhandSwap(net.minecraftforge.event.entity.living.LivingSwapItemsEvent.Hands event) {
+        if(!(event.getEntity() instanceof ServerPlayer player) || !LoadoutState.custom(player)) return;
+        event.setCanceled(true);
+        if(!player.isSpectator()) LoadoutInventory.togglePhone(player);
+    }
     @SubscribeEvent public static void startTracking(PlayerEvent.StartTracking event) {
         if (event.getEntity() instanceof ServerPlayer viewer && event.getTarget() instanceof ServerPlayer wearer) {
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> viewer),
-                    new BackpackAppearancePacket(wearer.getId(), LoadoutState.of(wearer).backpackVisible()));
+                    new BackpackAppearancePacket(wearer.getId(), LoadoutState.of(wearer).exterior()));
         }
     }
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent event) {
@@ -50,17 +56,23 @@ public final class LoadoutEvents {
             if(activeHost>=0) event.getEntity().getInventory().setItem(activeHost,event.getOriginal().getInventory().getItem(activeHost).copy());
             next.load(old.save());
         }
-        else { next.equipment.setStackInSlot(LoadoutState.MELEE,old.equipment.getStackInSlot(LoadoutState.MELEE).copy());next.creativeCustom=old.creativeCustom;next.hideBackpack=old.hideBackpack;next.migrated=old.migrated;next.pocketRules=old.pocketRules; }
+        else { next.equipment.setStackInSlot(LoadoutState.MELEE,old.equipment.getStackInSlot(LoadoutState.MELEE).copy());
+            next.equipment.setStackInSlot(LoadoutState.SECURE,old.equipment.getStackInSlot(LoadoutState.SECURE).copy());
+            next.equipment.setStackInSlot(LoadoutState.PHONE,old.equipment.getStackInSlot(LoadoutState.PHONE).copy());next.creativeCustom=old.creativeCustom;next.hideBackpack=old.hideBackpack;next.migrated=old.migrated;next.pocketRules=old.pocketRules; }
         event.getOriginal().invalidateCaps();
     }
     @SubscribeEvent public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
         if(event.getEntity() instanceof ServerPlayer player) { LoadoutState.of(player).equipment.setStackInSlot(LoadoutState.DOGTAG,DogtagItem.issue(player));sync(player); }
     }
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event) { if(event.getEntity() instanceof ServerPlayer player) sync(player); }
-    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) { LoadoutState.of(event.getEntity()).restoreMelee(event.getEntity()); }
+    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        LoadoutState.of(event.getEntity()).restoreMelee(event.getEntity());
+        if(event.getEntity() instanceof ServerPlayer player) LoadoutInventory.lowerOnLogout(player);
+    }
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public static void beforeDeath(LivingDeathEvent event) {
-        if(event.getEntity() instanceof ServerPlayer player) LoadoutState.of(player).restoreMelee(player);
+        // The left-hand phone goes back to its slot first, so it stays with the player like the slot's phone.
+        if(event.getEntity() instanceof ServerPlayer player) { LoadoutState.of(player).restoreMelee(player);LoadoutInventory.stowPhone(player); }
     }
     @SubscribeEvent public static void tick(TickEvent.PlayerTickEvent event) {
         if(!(event.player instanceof ServerPlayer player) || event.phase!=TickEvent.Phase.END || !player.isAlive()) return;
@@ -69,9 +81,9 @@ public final class LoadoutEvents {
                 || player.isSpectator() || player.containerMenu!=player.inventoryMenu
                 || !LoadoutRules.melee(player.getInventory().getItem(state.meleeHost)))) state.restoreMelee(player);
         if(LoadoutState.custom(player) && !player.isSpectator()) LoadoutInventory.normalize(player);
-        boolean visible = state.backpackVisible();
-        if (visible != state.trackedBackpackVisible) {
-            state.trackedBackpackVisible = visible;
+        int visible = state.exterior();
+        if (visible != state.trackedBackpack) {
+            state.trackedBackpack = visible;
             ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_ENTITY.with(() -> player),
                     new BackpackAppearancePacket(player.getId(), visible));
         }

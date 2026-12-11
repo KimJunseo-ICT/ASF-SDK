@@ -6,16 +6,20 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.items.ItemStackHandler;
 
 public final class LoadoutState {
-    public static final int DOGTAG=0,MELEE=1,BACKPACK=2,SECURE=3;
+    public static final int DOGTAG=0,MELEE=1,BACKPACK=2,SECURE=3,PHONE=4,EQUIPMENT_SLOTS=5;
     public boolean creativeCustom,hideBackpack,migrated,dirty=true;
     public int meleeHost=-1;
-    public boolean trackedBackpackVisible;
+    public int trackedBackpack;
+    /** Worn pack for the appearance sync: 0 none, otherwise its item registry id + 1 (see BackpackLayer). */
+    public int exterior() {
+        return !backpackVisible()?0:net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(equipment.getStackInSlot(BACKPACK).getItem())+1;
+    }
     public boolean backpackVisible() {
         return !hideBackpack && equipment.getStackInSlot(BACKPACK).getItem() instanceof DayPackItem;
     }
     public static final int CURRENT_POCKET_RULES=3;
     public int pocketRules;
-    public final ItemStackHandler equipment=new ItemStackHandler(4) {
+    public final ItemStackHandler equipment=new ItemStackHandler(EQUIPMENT_SLOTS) {
         @Override protected void onContentsChanged(int slot) { dirty=true; }
         @Override public int getSlotLimit(int slot) { return 1; }
         @Override public boolean isItemValid(int slot,ItemStack stack) {
@@ -24,6 +28,7 @@ public final class LoadoutState {
                 case MELEE -> LoadoutRules.melee(stack);
                 case BACKPACK -> StorageEquipment.accepts(stack,"backpack");
                 case SECURE -> StorageEquipment.accepts(stack,"secure");
+                case PHONE -> LoadoutRules.phone(stack);
                 default -> false;
             };
         }
@@ -46,7 +51,11 @@ public final class LoadoutState {
         return tag;
     }
     public void load(CompoundTag tag) {
-        if(tag.contains("Equipment")) equipment.deserializeNBT(tag.getCompound("Equipment"));
+        if(tag.contains("Equipment")) {
+            // Saves from before the phone slot hold four slots; deserializeNBT would shrink the handler to that size.
+            var saved=tag.getCompound("Equipment").copy();saved.putInt("Size",Math.max(EQUIPMENT_SLOTS,saved.getInt("Size")));
+            equipment.deserializeNBT(saved);
+        }
         if(tag.contains("Recovery")) recovery.deserializeNBT(tag.getCompound("Recovery"));
         creativeCustom=tag.getBoolean("CreativeCustom");hideBackpack=tag.getBoolean("HideBackpack");migrated=tag.getBoolean("Migrated");
         meleeHost=tag.contains("MeleeHost")?tag.getInt("MeleeHost"):-1;

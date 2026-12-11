@@ -3,6 +3,8 @@ package com.minecrafteft.vitals;
 import com.minecrafteft.MinecraftEFTMod;
 import com.minecrafteft.network.ModNetwork;
 import com.minecrafteft.network.VitalSyncPacket;
+import com.minecrafteft.status.StatusEvents;
+import com.minecrafteft.status.StatusProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -24,6 +26,7 @@ import net.minecraftforge.network.PacketDistributor;
 
 import java.util.Map;
 import java.util.WeakHashMap;
+import static com.minecrafteft.skills.SkillState.Effect.*;
 
 @Mod.EventBusSubscriber(modid = MinecraftEFTMod.MOD_ID)
 public final class VitalEvents {
@@ -43,10 +46,15 @@ public final class VitalEvents {
     }
 
     @SubscribeEvent public static void clonePlayer(PlayerEvent.Clone event) {
-        if (event.isWasDeath()) return; // Respawn starts a fresh, full set of vitals.
+
         event.getOriginal().reviveCaps();
         event.getOriginal().getCapability(VitalProvider.CAPABILITY).ifPresent(old ->
                 event.getEntity().getCapability(VitalProvider.CAPABILITY).ifPresent(next -> {
+                    next.skills.load(old.skills.save(!event.isWasDeath()));
+                    if(event.isWasDeath()) {
+                        next.update(next.maxHealth(),100,100,next.maxStamina(),false);
+                        return;
+                    }
                     next.update(old.health(), old.energy(), old.hydration(), old.stamina(), old.sprintLocked(),old.sprintRestartRequired());
                     next.restoreDeprivationElapsed(old.deprivationElapsed());
                     next.restoreSprintRuntime(old.staminaRecoveryDelay(),old.sprintRestartRequired());
@@ -63,8 +71,9 @@ public final class VitalEvents {
         VitalFoodData.install(player);
         LAST_POSITION.put(player, player.position());
         if (player instanceof ServerPlayer server) player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
+            com.minecrafteft.skills.SkillEvents.update(server,state.skills);
             // A death screen disconnect may save zero HP before respawn completes.
-            if (player.isAlive() && state.health() == 0) state.revive(VitalState.MAX_HEALTH);
+            if (player.isAlive() && state.health() == 0) state.revive(state.maxHealth());
             mirrorHealth(player, state);
             sync(server, state);
         });
@@ -76,6 +85,19 @@ public final class VitalEvents {
         if (!(player instanceof ServerPlayer server) || !player.isAlive()) return;
         player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
             if (event.phase == TickEvent.Phase.START) {
+                applyInjectorRates(server, state);
+                state.skills.tick();
+                int tunnelDuration = Math.max(state.skills.takeDueDuration(PROPITAL_TUNNEL_VISION),
+                        state.skills.takeDueDuration(SJ6_TUNNEL_VISION));
+                if (tunnelDuration > 0) {
+                    var status = StatusProvider.of(server);
+                    if (status != null) {
+                        status.applyTunnelVision(tunnelDuration);
+                        StatusEvents.sync(server);
+                    }
+                }
+                state.clampToLimits();
+                com.minecrafteft.skills.SkillEvents.update(server,state.skills);
                 if ((state.sprintLocked() || state.sprintRestartRequired()) && !player.isCreative()) player.setSprinting(false);
                 return;
             }
@@ -84,19 +106,23 @@ public final class VitalEvents {
             var status=com.minecrafteft.status.StatusProvider.of(player);
             var conditions=status==null?null:status.resources();
             if (!player.isCreative() && !player.isSpectator()) {
+                var skills=state.skills;
+                boolean efficient=skills.elite(com.minecrafteft.skills.Skill.METABOLISM,1);
+                double drain=1-skills.bonus(com.minecrafteft.skills.Skill.HEALTH)*.006;
                 double before=state.stamina();
                 state.tick(.05, player.isSprinting() && !player.isPassenger(), moving && !player.isPassenger(),
-                        VitalConfig.ENERGY_DRAIN.get()*(conditions==null?1:conditions.energyMultiplier()), VitalConfig.WATER_DRAIN.get(),
-                        VitalConfig.SPRINT_DRAIN.get()*(conditions!=null && conditions.dehydrated()?2:1),
-                        VitalConfig.WALK_RECOVERY.get()*(conditions!=null && conditions.malnourished()?.5:1),
-                        VitalConfig.IDLE_RECOVERY.get()*(conditions!=null && conditions.malnourished()?.5:1));
+                        drain*VitalConfig.ENERGY_DRAIN.get()*(conditions==null?1:conditions.energyMultiplier()), drain*VitalConfig.WATER_DRAIN.get()*(skills.active(com.minecrafteft.skills.SkillState.Effect.WATER_DRAIN)?1.2:1),
+                        (skills.sprinting()?0:VitalConfig.SPRINT_DRAIN.get())*(!efficient && conditions!=null && conditions.dehydrated()?4:1),
+                        VitalConfig.WALK_RECOVERY.get()*skills.recovery()*(!efficient && conditions!=null && conditions.malnourished()?.25:1),
+                        VitalConfig.IDLE_RECOVERY.get()*skills.recovery()*(!efficient && conditions!=null && conditions.malnourished()?.25:1));
+                if(before>state.stamina()) skills.earn(com.minecrafteft.skills.Skill.STRENGTH,(before-state.stamina())*.1/state.maxStamina());
                 if (state.sprintLocked() || state.sprintRestartRequired()) player.setSprinting(false);
                 if(conditions!=null) {
                     boolean wasDehydrated=conditions.dehydrated();
-                    var damage=conditions.tick(state.energy(),state.hydration(),before,state.stamina(),state.spentStamina());
+                    var damage=conditions.tick(state.energy(),state.hydration(),before,state.stamina(),state.spentStamina(),state.maxStamina());
                     if(!wasDehydrated && conditions.dehydrated()) com.minecrafteft.profile.ProfileEvents.count(server,"Dehydrations");
-                    if(damage.dehydration()>0) hurtWithStatus(server,damage.dehydration(),true,com.minecrafteft.status.StatusDamage.DEHYDRATION);
-                    if(damage.malnutrition()>0) hurtWithStatus(server,damage.malnutrition(),true,com.minecrafteft.status.StatusDamage.MALNUTRITION);
+                    if(!skills.elite(com.minecrafteft.skills.Skill.METABOLISM,0) && damage.dehydration()>0) hurtWithStatus(server,damage.dehydration(),true,com.minecrafteft.status.StatusDamage.DEHYDRATION);
+                    if(!skills.elite(com.minecrafteft.skills.Skill.METABOLISM,0) && damage.malnutrition()>0) hurtWithStatus(server,damage.malnutrition(),true,com.minecrafteft.status.StatusDamage.MALNUTRITION);
                 }
             } else if(conditions!=null) conditions.inactiveTick(state.energy(),state.hydration());
             if (player.isAlive()) mirrorHealth(player, state);
@@ -104,13 +130,30 @@ public final class VitalEvents {
         });
     }
 
+    private static void applyInjectorRates(ServerPlayer player, VitalState state) {
+        var skills = state.skills;
+        // Pulse on each completed second, including the last one before a buff expires.
+        double healing = skills.regenerationPulse(PROPITAL_REGEN) + skills.regenerationPulse(ETG_REGEN)
+                + skills.regenerationPulse(ADRENALINE_REGEN);
+        if (healing > 0 && state.health() < state.maxHealth()) {
+            double before = state.health();
+            state.heal(healing);
+            com.minecrafteft.profile.ProfileData.get(player).healed(player, state.health() - before);
+        }
+        double energyRate = skills.activeAmount(ETG_ENERGY_REGEN) - skills.activeAmount(ETG_ENERGY_DRAIN)
+                - skills.activeAmount(ADRENALINE_ENERGY_DRAIN);
+        double waterDrain = skills.activeAmount(ADRENALINE_WATER_DRAIN);
+        if (energyRate != 0) state.energy(energyRate / 20);
+        if (waterDrain != 0) state.hydrate(-waterDrain / 20);
+    }
+
     /** Capture final damage after armor, resistance and absorption, not the incoming attack. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void damage(LivingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || event.getAmount() <= 0) return;
         player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
-            float amount = event.getAmount();
-            state.damage(Float.isFinite(amount) ? amount : VitalState.MAX_HEALTH);
+            float amount=event.getAmount()*com.minecrafteft.status.StatusEvents.damageFactor(player,event.getSource(),state.skills);
+            state.damage(Float.isFinite(amount) ? amount : state.maxHealth());
             if(state.health()>0) com.minecrafteft.status.StatusEvents.injured(player,event.getSource());
             if (state.health() == 0) {
                 // Let vanilla perform death attribution, drops, death-screen and totem handling.
@@ -176,7 +219,7 @@ public final class VitalEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void death(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
-            state.damage(VitalState.MAX_HEALTH);
+            state.damage(state.maxHealth());
             sync(player, state);
         });
     }
@@ -187,7 +230,7 @@ public final class VitalEvents {
         if (!stack.is(Items.POTION)) return;
         player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
             var potion = PotionUtils.getPotion(stack);
-            if (potion == Potions.WATER) state.hydrate(VitalConfig.WATER_GAIN.get());
+            if (potion == Potions.WATER) VitalFoodData.recover(state,0,VitalConfig.WATER_GAIN.get());
             else if (potion == Potions.AWKWARD) state.hydrate(-50);
             sync(player, state);
         });
@@ -197,7 +240,7 @@ public final class VitalEvents {
         // This is only an API/death compatibility mirror. The independent pool above
         // owns damage, healing and persistence; changing max-health attributes does not resize it.
         if (state.health() > 0 && player.getHealth() > 0)
-            player.setHealth((float) (state.health() / VitalState.MAX_HEALTH * player.getMaxHealth()));
+            player.setHealth((float) (state.health() / state.maxHealth() * player.getMaxHealth()));
     }
     public static void sync(ServerPlayer player, VitalState state) {
         ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new VitalSyncPacket(state));

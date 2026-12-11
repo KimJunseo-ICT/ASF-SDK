@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "minecrafteft:font/mine_symbol.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\ue9a1"
+      ]
+    }
+  ]
+}

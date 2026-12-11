@@ -21,22 +21,21 @@ public final class ProfileView {
     private float yaw;
     private int modelTick=-1;
     private String model="";
+    private final HoldRepeat hold=new HoldRepeat();
     public static void accept(CompoundTag tag) {
         data=tag==null?new CompoundTag():tag.copy();connection=Minecraft.getInstance().getConnection();
     }
-    private static CompoundTag data(Player player) {
+    /** The synced profile row of this player (empty until the first sync). */
+    static CompoundTag data(Player player) {
         if(connection!=Minecraft.getInstance().getConnection() || !data.hasUUID("Owner") || !data.getUUID("Owner").equals(player.getUUID())) return new CompoundTag();
         return data;
     }
     void draw(GuiGraphics g,int x,int y,int mouseX,int mouseY,double scale,double ox,double oy) {
         this.x=x;this.y=y;var player=Minecraft.getInstance().player;if(player==null) return;
-        var row=data(player);int level=Math.max(1,row.getInt("Level")),rank=Math.min(5,(level-1)/10);
+        var row=data(player);int level=Math.max(1,row.getInt("Level")),rank=rank(level);
         InventoryFrame.panel(g,x+12,y+28,180,236);
-        var texture=ResourceLocation.fromNamespaceAndPath("minecrafteft","textures/gui/menu/"+(rank+1)+"_level.png");
-        int textureWidth=rank<3?340:345,textureHeight=rank<3?330:340;
-        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-        g.blit(texture,x+20,y+35,36,Math.round(36F*textureHeight/textureWidth),0,0,textureWidth,textureHeight,textureWidth,textureHeight);
-        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        emblem(g,level,x+20,y+35,36);
+        hold.update(key->player.isCreative() && mouseX>=x+171 && mouseX<x+184 && (key.equals(1)?mouseY>=y+36 && mouseY<y+50:mouseY>=y+50 && mouseY<y+65));
         String digits=String.format(Locale.ROOT,"%02d",level);
         text(g,digits,x+60,y+38,Math.min(4F,102F/Math.max(1,Minecraft.getInstance().font.width(digits))),0xFFE4EDF1);
         text(g,tr("rank."+rank),x+20,y+76,.75F,0xFFB8C6CE);
@@ -84,12 +83,25 @@ public final class ProfileView {
     boolean click(double px,double py) {
         var player=Minecraft.getInstance().player;if(player==null) return false;
         if(player.isCreative() && px>=x+171 && px<x+184 && py>=y+36 && py<y+65) {
-            ModNetwork.CHANNEL.sendToServer(new ProfileLevelPacket(py<y+50?1:-1));return true;
+            int direction=py<y+50?1:-1;
+            hold.press(direction,()->ModNetwork.CHANNEL.sendToServer(new ProfileLevelPacket(direction)));return true;
         }
         dragging=px>=x+18 && px<x+186 && py>=y+87 && py<y+227;return dragging;
     }
     boolean drag(double dx) { if(!dragging) return false;yaw=(float)((yaw+dx*1.5)%360);return true; }
-    void release() { dragging=false; }
+    void release() { dragging=false;hold.release(); }
+    /** Survival rank 0..5: one per ten levels. */
+    static int rank(int level) { return Math.min(5,(Math.max(1,level)-1)/10); }
+    /** The rank emblem for {@code level}, {@code width} wide. Returns the drawn height. */
+    static int emblem(GuiGraphics g,int level,int x,int y,int width) {
+        int rank=rank(level);
+        var texture=ResourceLocation.fromNamespaceAndPath("minecrafteft","textures/gui/menu/"+(rank+1)+"_level.png");
+        int textureWidth=rank<3?340:345,textureHeight=rank<3?330:340,height=Math.round((float)width*textureHeight/textureWidth);
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        g.blit(texture,x,y,width,height,0,0,textureWidth,textureHeight,textureWidth,textureHeight);
+        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        return height;
+    }
     boolean scroll(double px,double py,double amount) {
         return false;
     }

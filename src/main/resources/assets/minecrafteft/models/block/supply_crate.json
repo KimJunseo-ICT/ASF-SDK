@@ -1,6 +1,6 @@
 {
   "textures": {
-    "particle": "minecrafteft:block/supply_board"
+    "particle": "minecrafteft:block/supply_crate_atlas"
   },
   "elements": []
 }

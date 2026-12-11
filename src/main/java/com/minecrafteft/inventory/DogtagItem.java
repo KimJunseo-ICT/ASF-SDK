@@ -7,10 +7,13 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import java.util.List;
 
-public final class DogtagItem extends Item {
+public class DogtagItem extends Item {
     public DogtagItem() { super(new Properties().stacksTo(1)); }
     public static ItemStack issue(LivingEntity owner) {
-        ItemStack tag=new ItemStack(com.minecrafteft.registry.ModContent.DOGTAG.get());
+        // Players get the dogtag look they chose (see SkinUnlocks); anyone else the basic one.
+        ItemStack tag=new ItemStack(owner instanceof net.minecraft.server.level.ServerPlayer player
+                ?com.minecrafteft.profile.SkinUnlocks.issue(player,com.minecrafteft.profile.SkinUnlocks.Kind.DOGTAG)
+                :com.minecrafteft.registry.ModContent.DOGTAG.get());
         tag.getOrCreateTag().putUUID("Owner",owner.getUUID());
         tag.getOrCreateTag().putString("OwnerName",owner instanceof Player player?player.getGameProfile().getName():owner.getName().getString());
         tag.getOrCreateTag().putLong("Issued",owner.level().getGameTime());return tag;
@@ -21,6 +24,8 @@ public final class DogtagItem extends Item {
         int level=victim instanceof net.minecraft.server.level.ServerPlayer player
                 ? Math.max(1,com.minecrafteft.profile.ProfileData.get(player).player(player).getInt("Level")) : 1;
         data.putInt("Level",level);
+        if(victim instanceof net.minecraft.server.level.ServerPlayer player)
+            data.putLong("LifeTicks",com.minecrafteft.profile.ProfileData.get(player).player(player).getLong("LifeTicks"));
         data.putString("DeathTime",java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd HH:mm:ss",java.util.Locale.ROOT)));
         var statusCause=com.minecrafteft.status.StatusDamage.from(source);
         if(statusCause!=null) {

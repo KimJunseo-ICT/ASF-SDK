@@ -29,6 +29,9 @@ final class FodsCatalog {
         search.setHint(label("search"));search.setMaxLength(90);search.setResponder(this::filter);search.setValue(query);
         filter(query);
     }
+    void moveTo(int x,int y) {
+        this.x=x;this.y=y;search.setX(x+2);search.setY(y+23);
+    }
     private void filter(String query) {
         Collection<ItemStack> source=tab==0?CreativeModeTabs.searchTab().getDisplayItems():tabs.get(tab-1).getDisplayItems();
         String key=query.strip().toLowerCase(Locale.ROOT);

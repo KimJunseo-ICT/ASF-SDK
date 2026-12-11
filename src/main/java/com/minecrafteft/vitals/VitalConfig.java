@@ -10,11 +10,11 @@ public final class VitalConfig {
         var builder = new ForgeConfigSpec.Builder();
         builder.comment("Independent EFT survival values. Time rates use real simulation minutes/seconds.").push("vitals");
         ENERGY_DRAIN = builder.comment("Approximate raid-style baseline, energy points per minute.")
-                .defineInRange("energyDrainPerMinute", 1.92, 0, 100);
-        WATER_DRAIN = builder.comment("Hydration points per minute.").defineInRange("hydrationDrainPerMinute", 2.17, 0, 100);
+                .defineInRange("energyDrainPerMinute", 7.2, 0, 100);
+        WATER_DRAIN = builder.comment("Hydration points per minute.").defineInRange("hydrationDrainPerMinute", 7.0, 0, 100);
         SPRINT_DRAIN = builder.defineInRange("sprintStaminaPerSecond", 8.0, .1, 100);
-        WALK_RECOVERY = builder.defineInRange("walkingStaminaRecoveryPerSecond", 8.0, .1, 100);
-        IDLE_RECOVERY = builder.defineInRange("idleStaminaRecoveryPerSecond", 12.0, .1, 100);
+        WALK_RECOVERY = builder.defineInRange("walkingStaminaRecoveryPerSecond", 7.2, .1, 100);
+        IDLE_RECOVERY = builder.defineInRange("idleStaminaRecoveryPerSecond", 7.6, .1, 100);
         DEPRIVATION_INTERVAL = builder.comment("Seconds before the first depletion hit and between later hits.")
                 .defineInRange("deprivationDamageIntervalSeconds", 3.0, 1.0, 60.0);
         ENERGY_DAMAGE = builder.comment("HP lost per depletion pulse when energy is empty. Both empty resources stack.")

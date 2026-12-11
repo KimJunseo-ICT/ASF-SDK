@@ -22,7 +22,7 @@ import java.util.*;
 @Mod.EventBusSubscriber(modid=MinecraftEFTMod.MOD_ID)
 public final class StatusEvents {
     private static final Map<Player,Float> FALLS=new WeakHashMap<>();
-    private static final class GunImpact { boolean processed; }
+    private static final class GunImpact { boolean processed; float damageFactor=-1; }
     private static final Map<DamageSource,GunImpact> GUN_HITS=new WeakHashMap<>();
     private static final Set<Player> JUMPED=Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<Player> AIRBORNE=Collections.newSetFromMap(new WeakHashMap<>());
@@ -59,6 +59,16 @@ public final class StatusEvents {
             var source=event.getDamageSource(part);if(source!=null) GUN_HITS.put(source,impact);
         }
     }
+    public static float damageFactor(ServerPlayer player,DamageSource source,com.minecrafteft.skills.SkillState skills) {
+        var impact=GUN_HITS.get(source);
+        if(impact!=null && impact.damageFactor>=0) return impact.damageFactor;
+        var health=com.minecrafteft.skills.Skill.HEALTH;
+        double chance=skills.bonus(health)*.006;
+        float factor=1;
+        if(chance>0 && player.getRandom().nextDouble()<chance) factor=skills.elite(health,1)?.1F:.5F;
+        if(impact!=null) impact.damageFactor=factor;
+        return factor;
+    }
     /** Called by the independent HP system before it zeroes vanilla event damage. */
     public static void injured(ServerPlayer player,DamageSource source) {
         if(player.isCreative() || player.isSpectator()) return;
@@ -68,6 +78,9 @@ public final class StatusEvents {
         var impact=GUN_HITS.get(source);
         if(impact!=null && impact.processed) return;
         if(impact!=null) impact.processed=true;
+        // Environmental damage (drowning, suffocation, fire, freezing, starvation...) never rolls bleeding,
+        // fractures or wound reopening, even if a mod attaches an entity to the source.
+        if(impact==null && environmental(source)) { sync(player);return; }
         boolean fall=source.is(DamageTypeTags.IS_FALL);
         boolean gun=impact!=null || source.getDirectEntity() instanceof com.tacz.guns.entity.EntityKineticBullet;
         boolean melee=source.getDirectEntity()==source.getEntity() && (source.is(DamageTypes.PLAYER_ATTACK)
@@ -76,17 +89,25 @@ public final class StatusEvents {
                 && (gun || melee || source.is(DamageTypeTags.IS_PROJECTILE));
         if(attack || fall) state.reopen(fall?StatusState.WoundTrigger.FALL:StatusState.WoundTrigger.ATTACK,()->player.getRandom().nextDouble());
         if(attack) {
-            if(player.getRandom().nextDouble()<.10) state.addLight();
-            if(player.getRandom().nextDouble()<.03) state.addHeavy();
-            if((gun || melee) && player.getRandom().nextDouble()<(gun?.03:.10)) state.fractureArm();
+            if(!state.bleedBlocked()) {
+                if(player.getRandom().nextDouble()<.10) state.addLight();
+                if(player.getRandom().nextDouble()<.03) state.addHeavy();
+            }
+            if(!state.fractureBlocked() && (gun || melee) && player.getRandom().nextDouble()<(gun?.03:.10)) state.fractureArm();
         }
         if(fall) {
             float height=FALLS.getOrDefault(player,player.fallDistance);FALLS.remove(player);
-            if(player.getRandom().nextDouble()<StatusState.fallChance(height)) state.fractureLeg();
+            if(!state.fractureBlocked() && player.getRandom().nextDouble()<StatusState.fallChance(height)) state.fractureLeg();
         }
         int fracturesAfter=state.fractures();
         if(fracturesAfter>fracturesBefore) com.minecrafteft.profile.ProfileData.get(player).increment(player,"Fractures",fracturesAfter-fracturesBefore);
         sync(player);
+    }
+    private static boolean environmental(DamageSource source) {
+        return source.is(DamageTypeTags.IS_DROWNING) || source.is(DamageTypes.DROWN) || source.is(DamageTypes.IN_WALL)
+                || source.is(DamageTypeTags.IS_FIRE) || source.is(DamageTypeTags.IS_FREEZING) || source.is(DamageTypes.STARVE)
+                || source.is(DamageTypes.DRY_OUT) || source.is(DamageTypes.CRAMMING) || source.is(DamageTypes.MAGIC)
+                || source.is(DamageTypes.WITHER) || source.is(DamageTypes.FELL_OUT_OF_WORLD);
     }
     public static void sync(Player player) {
         if(player instanceof ServerPlayer server) {
@@ -96,6 +117,9 @@ public final class StatusEvents {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void statusJump(LivingEvent.LivingJumpEvent event) {
+        if(SimpleTreatmentItem.legSplintLocked(event.getEntity())) {
+            var motion=event.getEntity().getDeltaMovement();event.getEntity().setDeltaMovement(0,Math.min(0,motion.y),0);return;
+        }
         if(!(event.getEntity() instanceof ServerPlayer player) || !eligible(player)
                 || com.minecrafteft.medical.Ai2Treatment.using(player)) return;
         var state=StatusProvider.of(player);if(state==null) return;
@@ -106,6 +130,7 @@ public final class StatusEvents {
     public static void statusPlayerTick(TickEvent.PlayerTickEvent event) {
         var player=event.player;var state=StatusProvider.of(player);if(state==null) return;
         if(event.phase==TickEvent.Phase.START) {
+            SimpleTreatmentItem.enforceLegSplint(player);
             if(eligible(player) && state.sprintBlocked()) player.setSprinting(false);
             if(player.isUsingItem() && player.getUseItem().getItem() instanceof SimpleTreatmentItem) player.setSprinting(false);
             return;
@@ -113,7 +138,8 @@ public final class StatusEvents {
         if(!(player instanceof ServerPlayer server) || !player.isAlive()) return;
         if(!eligible(player)) { state.tick(false,()->1);JUMPED.remove(player);AIRBORNE.remove(player);if(player.tickCount%5==0) sync(player);return; }
         var previous=POSITIONS.put(player,player.position());
-        boolean running=player.isSprinting() && !player.isPassenger() && previous!=null && previous.subtract(player.position()).horizontalDistanceSqr()>.00001;
+        // Swimming also sets the sprint flag; only running on land reopens wounds or strains a fractured leg.
+        boolean running=player.isSprinting() && !player.isSwimming() && !player.isInWater() && !player.isPassenger() && previous!=null && previous.subtract(player.position()).horizontalDistanceSqr()>.00001;
         var pulse=state.tick(running,()->player.getRandom().nextDouble());
         double fractureDamage=pulse.fractureDamage();
         if(!player.onGround() && JUMPED.contains(player)) AIRBORNE.add(player);

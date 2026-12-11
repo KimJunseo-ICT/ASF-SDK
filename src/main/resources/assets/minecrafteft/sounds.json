@@ -1,0 +1,68 @@
+{
+  "medical.zipper": {
+    "subtitle": "subtitles.minecrafteft.medical.zipper",
+    "sounds": [
+      "minecrafteft:medical/zipper"
+    ]
+  },
+  "medical.salewa_open": {
+    "subtitle": "subtitles.minecrafteft.medical.salewa_open",
+    "sounds": [
+      "minecrafteft:medical/salewa_open"
+    ]
+  },
+  "medical.bandage": {
+    "subtitle": "subtitles.minecrafteft.medical.bandage",
+    "sounds": [
+      "minecrafteft:medical/bandage"
+    ]
+  },
+  "medical.syringe_cap": {
+    "subtitle": "subtitles.minecrafteft.medical.syringe_cap",
+    "sounds": [
+      "minecrafteft:medical/syringe_cap"
+    ]
+  },
+  "medical.syringe_inject": {
+    "subtitle": "subtitles.minecrafteft.medical.syringe_inject",
+    "sounds": [
+      "minecrafteft:medical/syringe_inject"
+    ]
+  },
+  "medical.pills": {
+    "subtitle": "subtitles.minecrafteft.medical.pills",
+    "sounds": [
+      "minecrafteft:medical/pills"
+    ]
+  },
+  "medical.splint": {
+    "subtitle": "subtitles.minecrafteft.medical.splint",
+    "sounds": [
+      "minecrafteft:medical/splint"
+    ]
+  },
+  "medical.injector_cap": {
+    "subtitle": "subtitles.minecrafteft.medical.injector_cap",
+    "sounds": [
+      "minecrafteft:medical/injector_cap"
+    ]
+  },
+  "medical.injector_inject": {
+    "subtitle": "subtitles.minecrafteft.medical.injector_inject",
+    "sounds": [
+      "minecrafteft:medical/injector_inject"
+    ]
+  },
+  "medical.ai2_open": {
+    "subtitle": "subtitles.minecrafteft.medical.ai2_open",
+    "sounds": [
+      "minecrafteft:medical/ai2_open"
+    ]
+  },
+  "medical.ai2_draw": {
+    "subtitle": "subtitles.minecrafteft.medical.ai2_draw",
+    "sounds": [
+      "minecrafteft:medical/ai2_draw"
+    ]
+  }
+}

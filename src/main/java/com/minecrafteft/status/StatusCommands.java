@@ -1,6 +1,8 @@
 package com.minecrafteft.status;
 
 import com.minecrafteft.MinecraftEFTMod;
+import com.minecrafteft.skills.SkillState;
+import com.minecrafteft.skills.SkillState.Effect;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -12,7 +14,7 @@ import net.minecraftforge.fml.common.Mod;
 public final class StatusCommands {
     @SubscribeEvent public static void registerStatusTestCommands(RegisterCommandsEvent event) {
         var root=Commands.literal("eftstatus").requires(source->source.hasPermission(2));
-        for(String key:new String[]{"light","heavy","fracture","painkillers","fatigue","clear"}) {
+        for(String key:new String[]{"light","heavy","fracture","painkillers","fatigue","tunnel_vision","clear"}) {
             root.then(Commands.literal(key).executes(context->{
                 var player=context.getSource().getPlayerOrException();var state=StatusProvider.of(player);
                 if(state==null) return 0;
@@ -20,7 +22,14 @@ public final class StatusCommands {
                 switch(key) {
                     case "light" -> state.addLight();case "heavy" -> state.addHeavy();case "fracture" -> state.fracture(player.getRandom().nextDouble());
                     case "fatigue" -> state.resources().addFatigue();
-                    case "painkillers" -> state.painkillers();case "clear" -> state.restore(new int[14]);
+                    case "tunnel_vision" -> state.applyTunnelVision();
+                    case "painkillers" -> state.painkillers();
+                    case "clear" -> {
+                        state.restore(new int[14]);
+                        var skills=SkillState.of(player);
+                        skills.apply(Effect.PROPITAL_TUNNEL_VISION,0,0);
+                        skills.apply(Effect.SJ6_TUNNEL_VISION,0,0);
+                    }
                 }
                 int fracturesAfter=state.fractures();
                 if(fracturesAfter>fracturesBefore) com.minecrafteft.profile.ProfileData.get(player).increment(player,"Fractures",fracturesAfter-fracturesBefore);

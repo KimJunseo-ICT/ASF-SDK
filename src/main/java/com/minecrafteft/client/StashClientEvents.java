@@ -38,6 +38,7 @@ public final class StashClientEvents {
         });
         event.registerBlockEntityRenderer(ModContent.STASH_BLOCK_ENTITY.get(), ContainerStashRenderer::new);
         event.registerBlockEntityRenderer(ModContent.WEAPON_CASE_ENTITY.get(), WeaponCaseRenderer::new);
+        event.registerBlockEntityRenderer(ModContent.SECURE_CONTAINER_ENTITY.get(), SecureContainerRenderer::new);
     }
 
     @SubscribeEvent

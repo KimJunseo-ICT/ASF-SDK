@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "minecrafteft:block/ammo_box"
+    }
+  }
+}

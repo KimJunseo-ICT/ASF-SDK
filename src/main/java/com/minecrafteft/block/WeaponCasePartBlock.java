@@ -17,11 +17,12 @@ public final class WeaponCasePartBlock extends Block {
     public static final IntegerProperty Z=IntegerProperty.create("case_z",0,1);
     public static final BooleanProperty CENTERED=WeaponCaseBlock.CENTERED;
     public static final BooleanProperty SMALL=BooleanProperty.create("small");
+    public static final BooleanProperty PAIRED=CaseStructureBlock.PAIRED;
     public WeaponCasePartBlock() {
         super(Properties.of().strength(3.5F).sound(SoundType.METAL).noOcclusion());
-        registerDefaultState(stateDefinition.any().setValue(FACING,Direction.NORTH).setValue(X,0).setValue(Y,0).setValue(Z,0).setValue(CENTERED,false).setValue(SMALL,false));
+        registerDefaultState(stateDefinition.any().setValue(FACING,Direction.NORTH).setValue(X,0).setValue(Y,0).setValue(Z,0).setValue(CENTERED,false).setValue(SMALL,false).setValue(PAIRED,false));
     }
-    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> b){b.add(FACING,X,Y,Z,CENTERED,SMALL);}
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> b){b.add(FACING,X,Y,Z,CENTERED,SMALL,PAIRED);}
     @Override public RenderShape getRenderShape(BlockState s){return RenderShape.INVISIBLE;}
     public static BlockPos anchor(BlockPos p,BlockState s){
         return p.subtract(WeaponCaseBlock.at(BlockPos.ZERO,s.getValue(FACING),
@@ -30,17 +31,25 @@ public final class WeaponCasePartBlock extends Block {
     @Override public VoxelShape getShape(BlockState s,BlockGetter level,BlockPos pos,CollisionContext c){
         boolean centered=s.getValue(CENTERED);
         boolean small=s.getValue(SMALL);
-        double x1=centered && s.getValue(X)==0?(small?.65:.15):0;
+        boolean paired=s.getValue(PAIRED);
+        double x1=centered && s.getValue(X)==0?(paired?.15:small?.65:.15):0;
         double x2=s.getValue(X)==2?(small?.35:centered?.85:.7):1;
-        double h=small?.4:s.getValue(Y)==1?.2:1, d=small?.8:s.getValue(Z)==1?.6:1;
+        if(small) return shape(s.getValue(FACING),x1,x2,.4,SMALL_Z0,SMALL_Z0+.8);
+        double h=s.getValue(Y)==1?.2:1, d=s.getValue(Z)==1?.6:1;
         return shape(s.getValue(FACING),x1,x2,h,d);
     }
+    /** Small cases (.8 deep) sit centred front to back in their one-block row. */
+    public static final double SMALL_Z0=.1;
     public static VoxelShape shape(Direction facing,double x1,double x2,double h,double d) {
+        return shape(facing,x1,x2,h,0,d);
+    }
+    /** Local box x1..x2, z0..z1 (z=0 is the front face), rotated with the case facing. */
+    public static VoxelShape shape(Direction facing,double x1,double x2,double h,double z0,double z1) {
         return switch(facing) {
-            case EAST->Shapes.box(1-d,0,x1,1,h,x2);
-            case SOUTH->Shapes.box(1-x2,0,1-d,1-x1,h,1);
-            case WEST->Shapes.box(0,0,1-x2,d,h,1-x1);
-            default->Shapes.box(x1,0,0,x2,h,d);
+            case EAST->Shapes.box(1-z1,0,x1,1-z0,h,x2);
+            case SOUTH->Shapes.box(1-x2,0,1-z1,1-x1,h,1-z0);
+            case WEST->Shapes.box(z0,0,1-x2,z1,h,1-x1);
+            default->Shapes.box(x1,0,z0,x2,h,z1);
         };
     }
     @Override public InteractionResult use(BlockState s,Level l,BlockPos p,Player player,InteractionHand hand,BlockHitResult hit){

@@ -27,6 +27,7 @@ import org.lwjgl.glfw.GLFW;
 public final class LoadoutClient {
     private static final java.lang.reflect.Field TAB=ObfuscationReflectionHelper.findField(CreativeModeInventoryScreen.class,"f_98507_");
     public static final KeyMapping MELEE=new KeyMapping("key.minecrafteft.melee",KeyConflictContext.IN_GAME,InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_U,"key.categories.minecrafteft");
+    private static boolean requestedFromGame;
     private static Button creativeButton;
     private static CreativeBackpackSlot creativeBag;
     private static CreativeModeInventoryScreen creativeScreen;
@@ -38,9 +39,16 @@ public final class LoadoutClient {
     }
     @SubscribeEvent public static void opening(ScreenEvent.Opening event) {
         var mc=Minecraft.getInstance();if(mc.player==null || mc.player.isSpectator()) return;
+        if(event.getNewScreen()==null) return;
+        LoadoutMotion.clearClosing();
+        // Only the intercepted inventory key starts a lift. The creative switch sends OPEN directly.
         if(event.getNewScreen() instanceof InventoryScreen && LoadoutState.custom(mc.player)) {
+            requestedFromGame=event.getCurrentScreen()==null;
             event.setCanceled(true);ModNetwork.CHANNEL.sendToServer(new LoadoutActionPacket(LoadoutActionPacket.OPEN,0));
+            return;
         }
+        if(requestedFromGame && event.getNewScreen() instanceof LoadoutScreen screen) screen.lift();
+        requestedFromGame=false;
     }
     @SubscribeEvent public static void init(ScreenEvent.Init.Post event) {
         if(!(event.getScreen() instanceof CreativeModeInventoryScreen screen)) return;
@@ -59,22 +67,27 @@ public final class LoadoutClient {
         if (event.getScreen() == creativeScreen && creativeBag != null)
             creativeBag.drawTooltip(event.getGuiGraphics(),event.getMouseX(),event.getMouseY());
     }
+    // Run before Ctrl-click handlers (money split) can consume the click.
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    public static void tabletClick(ScreenEvent.MouseButtonPressed.Pre event) {
+        if(event.getScreen() instanceof LoadoutScreen screen) screen.finishLift();
+    }
+    @SubscribeEvent public static void lowerTablet(RenderGuiEvent.Post event) {
+        LoadoutMotion.drawClosing(event.getGuiGraphics());
+    }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
-        var mc=Minecraft.getInstance();if(event.phase!=TickEvent.Phase.END || mc.player==null || mc.screen!=null) return;
+        if(event.phase!=TickEvent.Phase.END) return;
+        var mc=Minecraft.getInstance();
+        LoadoutMotion.expire(mc);
+        if(mc.player==null) requestedFromGame=false;
+        if(mc.player==null || mc.screen!=null) return;
         while(MELEE.consumeClick()) if(LoadoutState.custom(mc.player)) ModNetwork.CHANNEL.sendToServer(new LoadoutActionPacket(LoadoutActionPacket.MELEE,0));
     }
     @SubscribeEvent public static void key(InputEvent.Key event) {
         var mc=Minecraft.getInstance();if(event.getAction()!=GLFW.GLFW_PRESS || mc.player==null || mc.screen!=null
                 || !mc.player.isAlive() || !mc.player.getCapability(LoadoutProvider.CAPABILITY).isPresent()) return;
-        if(LoadoutState.custom(mc.player) && mc.options.keySwapOffhand.matches(event.getKey(),event.getScanCode())
-                && !LoadoutRules.offhand(mc.player.getMainHandItem())) {
-            while(mc.options.keySwapOffhand.consumeClick()) { }
-            mc.options.keySwapOffhand.setDown(false);
-            mc.player.displayClientMessage(Component.translatable("message.minecrafteft.offhand_no_weapons"),true);
-            return;
-        }
+        // The swap-offhand key (F) raises the phone instead; see PhoneClient.key.
         if(LoadoutState.of(mc.player).meleeHost<0) return;
-        if(mc.options.keySwapOffhand.matches(event.getKey(),event.getScanCode())) ModNetwork.CHANNEL.sendToServer(new LoadoutActionPacket(LoadoutActionPacket.SELECT,mc.player.getInventory().selected));
         for(int i=0;i<9;i++) if(mc.options.keyHotbarSlots[i].matches(event.getKey(),event.getScanCode())) ModNetwork.CHANNEL.sendToServer(new LoadoutActionPacket(LoadoutActionPacket.SELECT,i));
     }
     @SubscribeEvent public static void closing(ScreenEvent.Closing event) {

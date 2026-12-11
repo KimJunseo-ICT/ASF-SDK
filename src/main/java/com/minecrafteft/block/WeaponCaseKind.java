@@ -8,7 +8,9 @@ public enum WeaponCaseKind {
     STANDARD("weapon_case", 7, 2, ""),
     AR_TEAM("weapon_case_ar_team", 7, 2, "ar_team"),
     ELMO("weapon_case_elmo", 7, 2, "elmo"),
-    HIDE404("weapon_case_hide404", 7, 2, "hide404");
+    HIDE404("weapon_case_hide404", 7, 2, "hide404"),
+    /** Plain black mass-produced case (Case_M01); same capacity and footprint as STANDARD. */
+    COMMON("common_weapon_case", 7, 2, "");
 
     private final String id, marking;
     private final int rows, footprintHeight;

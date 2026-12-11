@@ -27,6 +27,37 @@ public final class EquipmentGrid implements IItemHandlerModifiable {
         CompoundTag items=host.getTag()==null?new CompoundTag():host.getTag().getCompound(StorageEquipment.DATA).getCompound("Items");
         for(int i=0;i<cells.length;i++) if(items.contains(Integer.toString(i))) cells[i]=ItemStack.of(items.getCompound(Integer.toString(i)));
     }
+    public ItemStack equipment() { refresh();return host; }
+    private static final CompoundTag NO_FLAGS=new CompoundTag();
+    private CompoundTag searchData() {
+        var storage=host.getTagElement(StorageEquipment.DATA);
+        return storage!=null && storage.get("Unsearched") instanceof CompoundTag flags?flags:NO_FLAGS;
+    }
+    public boolean hidden(int slot) { refresh();return searchData().contains(Integer.toString(slot)); }
+    public int nextHidden() {
+        refresh();
+        var data=searchData();
+        if(!data.isEmpty()) for(int i=0;i<size().cells();i++) if(data.contains(Integer.toString(i))) return i;
+        return -1;
+    }
+    public void concealContents() {
+        var size=size();
+        if(size.cells()==0) return;
+        var flags=new CompoundTag();
+        for(int i=0;i<size.cells();i++) if(!cells[i].isEmpty()) flags.putBoolean(Integer.toString(i),true);
+        if(!flags.isEmpty()) storeSearch(flags);
+    }
+    public void reveal(int slot) {
+        if(!hidden(slot)) return;
+        var flags=searchData();flags.remove(Integer.toString(slot));storeSearch(flags);
+    }
+    public int hiddenWidth(int slot) { refresh();return StashMenu.footprintWidth(cells[slot]); }
+    public int hiddenHeight(int slot) { refresh();return StashMenu.footprintHeight(cells[slot]); }
+    private void storeSearch(CompoundTag flags) {
+        var data=host.getOrCreateTagElement(StorageEquipment.DATA);
+        if(flags.isEmpty()) data.remove("Unsearched");else data.put("Unsearched",flags);
+        changed.run();
+    }
     public StorageEquipment.Size size() { refresh();return StorageEquipment.size(host); }
     public void flush() {
         refresh();if(host.isEmpty()) return;
@@ -39,7 +70,7 @@ public final class EquipmentGrid implements IItemHandlerModifiable {
         }
     }
     @Override public int getSlots() { return cells.length; }
-    @Override public ItemStack getStackInSlot(int slot) { refresh();return slot<0 || slot>=cells.length?ItemStack.EMPTY:cells[slot]; }
+    @Override public ItemStack getStackInSlot(int slot) { refresh();return slot<0 || slot>=cells.length || cells[slot].isEmpty() || hidden(slot)?ItemStack.EMPTY:cells[slot]; }
     public int anchorAt(int cell) {
         var size=size();if(cell<0 || cell>=size.cells()) return -1;
         int x=cell%size.width(),y=cell/size.width();
@@ -50,13 +81,20 @@ public final class EquipmentGrid implements IItemHandlerModifiable {
         return -1;
     }
     public boolean canPlace(int slot,ItemStack stack) {
-        var size=size();if(slot<0 || slot>=size.cells() || stack.isEmpty() || !StorageEquipment.type(stack).isEmpty()) return false;
+        var size=size();if(slot<0 || slot>=size.cells() || !accepts(host,stack)) return false;
         ItemStack existing=getStackInSlot(slot);
         if(!existing.isEmpty() && !canMergeSupplies(existing,stack)) return false;
         // Only a real 1x1 supplies merge may reuse its own anchor. Weapons must land in empty cells.
         return InventoryGridGeometry.fits(size.width(),size.height(),slot,StashMenu.footprintWidth(stack),StashMenu.footprintHeight(stack),
                 cell -> !existing.isEmpty() && cell==slot ? -1 : anchorAt(cell));
     }
+    /** Storage equipment stays out of grids, except a backpack packed inside another backpack. */
+    public static boolean accepts(ItemStack host,ItemStack stack) {
+        if(stack.isEmpty() || LoadoutRules.phone(stack)) return false;
+        String kind=StorageEquipment.type(stack);
+        return kind.isEmpty() || BACKPACK.equals(kind) && BACKPACK.equals(StorageEquipment.type(host));
+    }
+    public static final String BACKPACK="backpack";
     public static boolean canMergeSupplies(ItemStack existing,ItemStack incoming) {
         return !existing.isEmpty() && !incoming.isEmpty() && existing.isStackable()
                 && !StashMenu.isGridItem(existing) && !StashMenu.isGridItem(incoming)
@@ -67,7 +105,7 @@ public final class EquipmentGrid implements IItemHandlerModifiable {
     }
     @Override public boolean isItemValid(int slot,ItemStack stack) { return canPlace(slot,stack); }
     @Override public int getSlotLimit(int slot) { return 64; }
-    @Override public void setStackInSlot(int slot,ItemStack stack) { refresh();cells[slot]=stack;flush(); }
+    @Override public void setStackInSlot(int slot,ItemStack stack) { refresh();if(hidden(slot)) return;cells[slot]=stack;flush(); }
     @Override public ItemStack insertItem(int slot,ItemStack stack,boolean simulate) {
         if(!canPlace(slot,stack)) return stack;
         ItemStack existing=getStackInSlot(slot);

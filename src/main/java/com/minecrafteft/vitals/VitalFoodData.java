@@ -19,12 +19,18 @@ public final class VitalFoodData extends FoodData {
         // remapping-aware helper so this works in development and release jars.
         ObfuscationReflectionHelper.setPrivateValue(Player.class, player, new VitalFoodData(player), "f_36097_");
     }
+    static void recover(VitalState state,double food,double drink) {
+        double before=state.energy()+state.hydration();
+        double factor=1+state.skills.bonus(com.minecrafteft.skills.Skill.METABOLISM)*.01;
+        state.energy(food*factor);state.hydrate(drink*factor);
+        state.skills.earn(com.minecrafteft.skills.Skill.METABOLISM,(state.energy()+state.hydration()-before)*.01);
+    }
     @Override public boolean needsFood() { return true; }
     @Override public void tick(Player player) { }
     @Override public void eat(int nutrition, float saturation) {
         // Also supports cake and mods that feed a player directly via FoodData.
         if (player instanceof ServerPlayer server) player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
-            state.energy(Math.max(0, nutrition) * VitalConfig.FOOD_GAIN.get());
+            recover(state,Math.max(0,nutrition)*VitalConfig.FOOD_GAIN.get(),0);
             VitalEvents.sync(server, state);
         });
     }
@@ -36,7 +42,7 @@ public final class VitalFoodData extends FoodData {
         player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
             boolean raw = stack.is(Items.BEEF) || stack.is(Items.PORKCHOP) || stack.is(Items.CHICKEN)
                     || stack.is(Items.MUTTON) || stack.is(Items.RABBIT) || stack.is(Items.COD) || stack.is(Items.SALMON);
-            state.energy(raw ? -50 : food.getNutrition() * VitalConfig.FOOD_GAIN.get());
+            if(raw) state.energy(-50);else recover(state,food.getNutrition()*VitalConfig.FOOD_GAIN.get(),0);
             VitalEvents.sync(server, state);
         });
     }
@@ -49,7 +55,7 @@ public final class VitalFoodData extends FoodData {
         // speed, which avoids a start/stop speed pulse while holding sprint.
         return !player.isCreative() && !player.isSpectator()
                 && player.getCapability(VitalProvider.CAPABILITY).map(state -> state.sprintLocked() || state.sprintRestartRequired()
-                || (state.stamina() <= VitalState.RED_STAMINA && !player.isSprinting())).orElse(false) ? 6 : 20;
+                || (state.stamina() <= state.redStamina() && !player.isSprinting())).orElse(false) ? 6 : 20;
     }
     @Override public int getLastFoodLevel() { return getFoodLevel(); }
 }

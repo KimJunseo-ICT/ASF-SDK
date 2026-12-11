@@ -42,10 +42,13 @@ public final class ResourceConditions {
     public double energyMultiplier() { return 1+.10*fatigue; }
     public record Damage(double dehydration,double malnutrition) { }
     public Damage tick(double energy,double water,double before,double after,boolean spent) {
+        return tick(energy,water,before,after,spent,VitalState.MAX_STAMINA);
+    }
+    public Damage tick(double energy,double water,double before,double after,boolean spent,double maxStamina) {
         tickFatigueTimers();
-        boolean danger=after<=VitalState.RED_STAMINA;
+        boolean danger=after<=maxStamina*.15;
         if(!seenDanger && danger) { seenDanger=true;leftDanger=false;recoveredPastThirty=false; }
-        else if(seenDanger && spent && before>VitalState.RED_STAMINA && danger) {
+        else if(seenDanger && spent && before>maxStamina*.15 && danger) {
             if(leftDanger && !recoveredPastThirty) {
                 hidden++;hiddenAge=0;
                 if(hidden==4) { hidden=0;addFatigue(); }
@@ -53,7 +56,7 @@ public final class ResourceConditions {
             leftDanger=false;recoveredPastThirty=false;
         }
         if(seenDanger && !danger) leftDanger=true;
-        if(seenDanger && after>VitalState.MAX_STAMINA*.30+1e-9) recoveredPastThirty=true;
+        if(seenDanger && after>maxStamina*.30+1e-9) recoveredPastThirty=true;
         return new Damage(dehydration.tick(water,true),malnutrition.tick(energy,true));
     }
     public void inactiveTick(double energy,double water) {

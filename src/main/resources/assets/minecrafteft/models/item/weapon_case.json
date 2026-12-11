@@ -82,7 +82,7 @@
     }
   },
   "textures": {
-    "particle": "minecrafteft:block/weapon_case_atlas"
+    "particle": "minecrafteft:block/special_weapon_case_atlas"
   },
   "parent": "builtin/entity"
 }

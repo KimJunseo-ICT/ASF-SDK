@@ -63,8 +63,9 @@ public class MedikitItem extends Item {
     @Override public void appendHoverText(ItemStack stack,Level level,List<Component> lines,TooltipFlag flag) {
         lines.add(Component.translatable("tooltip.minecrafteft.ai2_uses",Math.max(0,stack.getMaxDamage()-stack.getDamageValue()),stack.getMaxDamage())
                 .withStyle(net.minecraft.ChatFormatting.GOLD));
-        lines.add(Component.translatable(type == MedikitType.IFAK ? "tooltip.minecrafteft.ifak_heal" : "tooltip.minecrafteft.ai2_heal").withStyle(net.minecraft.ChatFormatting.GRAY));
-        String prefix=type==MedikitType.IFAK?"ifak":"ai2";
+        // Salewa shares the IFAK healing amount, time and bleeding costs; the AFAK and the car kit have their own.
+        String prefix=type==MedikitType.AI2?"ai2":type==MedikitType.AFAK?"afak":type==MedikitType.CAR?"car":"ifak";
+        lines.add(Component.translatable("tooltip.minecrafteft."+prefix+"_heal").withStyle(net.minecraft.ChatFormatting.GRAY));
         lines.add(Component.translatable("tooltip.minecrafteft."+prefix+"_heavy_cost").withStyle(net.minecraft.ChatFormatting.GRAY));
         lines.add(Component.translatable("tooltip.minecrafteft."+prefix+"_light_cost").withStyle(net.minecraft.ChatFormatting.GRAY));
         lines.add(Component.translatable("tooltip.minecrafteft.ai2_use").withStyle(net.minecraft.ChatFormatting.GRAY));

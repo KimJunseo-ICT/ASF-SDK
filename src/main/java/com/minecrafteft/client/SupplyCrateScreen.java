@@ -14,12 +14,11 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
-import static com.minecrafteft.farming.SupplyCrateEntity.*;
 import static com.minecrafteft.farming.CrateActionPacket.Action.*;
 
 public final class SupplyCrateScreen extends AbstractContainerScreen<SupplyCrateMenu> {
     private static final int CELL=28;
-    private static final ResourceLocation HATCH=ResourceLocation.fromNamespaceAndPath("minecrafteft","textures/gui/unknown_supply.png");
+    static final ResourceLocation HATCH=ResourceLocation.fromNamespaceAndPath("minecrafteft","textures/gui/unknown_supply.png");
     private final LoadoutPanel panel;
     private FodsCatalog catalog;
     private boolean marking,pickedFromCatalog;
@@ -41,20 +40,20 @@ public final class SupplyCrateScreen extends AbstractContainerScreen<SupplyCrate
     private int gx() {return leftPos+409;}
     private int gy() {return topPos+74;}
     private int cell(double x,double y) {
-        if(x<gx() || y<gy() || x>=gx()+WIDTH*CELL || y>=gy()+HEIGHT*CELL) return -1;
-        return (int)(y-gy())/CELL*WIDTH+(int)(x-gx())/CELL;
+        if(x<gx() || y<gy() || x>=gx()+menu.width*CELL || y>=gy()+menu.height*CELL) return -1;
+        return (int)(y-gy())/CELL*menu.width+(int)(x-gx())/CELL;
     }
     private int placingCell(double x,double y,ItemStack item) {
         int w=StashMenu.footprintWidth(item),h=StashMenu.footprintHeight(item);
         int col=(int)Math.floor((x-gx())/CELL-(w-1)*.5),row=(int)Math.floor((y-gy())/CELL-(h-1)*.5);
-        return col<0 || row<0 || col+w>WIDTH || row+h>HEIGHT?-1:row*WIDTH+col;
+        return col<0 || row<0 || col+w>menu.width || row+h>menu.height?-1:row*menu.width+col;
     }
     private boolean fits(int at,ItemStack item) {
         if(at<0) return false;
         int a=menu.anchor(at);
         if(a>=0) return !menu.unknown(a) && com.minecrafteft.inventory.EquipmentGrid.canMergeSupplies(menu.shown(a),item);
         for(int dy=0;dy<StashMenu.footprintHeight(item);dy++) for(int dx=0;dx<StashMenu.footprintWidth(item);dx++)
-            if(menu.anchor(at+dy*WIDTH+dx)>=0) return false;
+            if(menu.anchor(at+dy*menu.width+dx)>=0) return false;
         return true;
     }
     private ItemStack holding() {return sample.isEmpty()?menu.getCarried():sample;}
@@ -77,13 +76,13 @@ public final class SupplyCrateScreen extends AbstractContainerScreen<SupplyCrate
         int x=gx(),y=gy();
         g.fill(x-19,topPos+12,x-18,topPos+268,0xFF617575);
         LoadoutPanel.small(g,title.getString(),x,topPos+13,.95F,0xFFE4ECE5);
-        LoadoutPanel.small(g,"6 × 5",x,topPos+29,.65F,0xFFADC1B7);
+        LoadoutPanel.small(g,menu.width+" × "+menu.height,x,topPos+29,.65F,0xFFADC1B7);
         if(menu.editor) {button(g,x,"mark",marking);button(g,x+86,"all_unknown",false);}
-        for(int i=0;i<SIZE;i++) InventoryFrame.panel(g,x+i%WIDTH*CELL,y+i/WIDTH*CELL,CELL,CELL);
-        for(int i=0;i<SIZE;i++) {
+        for(int i=0;i<menu.size();i++) InventoryFrame.panel(g,x+i%menu.width*CELL,y+i/menu.width*CELL,CELL,CELL);
+        for(int i=0;i<menu.size();i++) {
             int w=menu.widthAt(i)*CELL,h=menu.heightAt(i)*CELL;
             if(w==0 || h==0) continue;
-            int left=x+i%WIDTH*CELL,top=y+i/WIDTH*CELL;
+            int left=x+i%menu.width*CELL,top=y+i/menu.width*CELL;
             InventoryFrame.panel(g,left,top,w,h);
             var item=menu.shown(i);
             if(!item.isEmpty()) {
@@ -96,7 +95,7 @@ public final class SupplyCrateScreen extends AbstractContainerScreen<SupplyCrate
                 g.setColor(1,1,1,menu.editor?.42F:1F);
                 g.blit(HATCH,left+1,top+1,w-2,h-2,0,0,w-2,h-2,8,8);
                 g.setColor(1,1,1,1);RenderSystem.disableBlend();
-                if(!menu.editor && menu.searching()==i) sweep(g,left+1,top+1,w-2,h-2,(menu.progress()+partial)/SEARCH_TICKS);
+                if(!menu.editor && menu.searching()==i) sweep(g,left+1,top+1,w-2,h-2,(menu.progress()+partial)/LootInventory.SEARCH_TICKS);
                 g.pose().popPose();
             }
         }
@@ -104,12 +103,12 @@ public final class SupplyCrateScreen extends AbstractContainerScreen<SupplyCrate
         if(!held.isEmpty() && cell(mx,my)>=0) {
             int at=placingCell(mx,my,held);
             if(at>=0) {
-                int left=x+at%WIDTH*CELL,top=y+at/WIDTH*CELL;
+                int left=x+at%menu.width*CELL,top=y+at/menu.width*CELL;
                 g.fill(left,top,left+StashMenu.footprintWidth(held)*CELL,top+StashMenu.footprintHeight(held)*CELL,
-                        fits(at,held)?0x6648B88C:0x668D434B);
+                        fits(at,held)?0xAA39FF65:0xAACD3737);
             }
         }
-        if(!menu.editor && menu.searching()>=0) LoadoutPanel.small(g,tr(menu.ownsSearch()?"searching":"observing"),x,y+HEIGHT*CELL+8,.78F,0xFFB1C8AD);
+        if(!menu.editor && menu.searching()>=0) LoadoutPanel.small(g,tr(menu.ownsSearch()?"searching":"observing"),x,y+menu.height*CELL+8,.78F,0xFFB1C8AD);
         if(!held.isEmpty()) {
             g.pose().pushPose();g.pose().translate(0,0,1500);InventoryItemPreview.carried(g,held,mx,my);g.flush();g.pose().popPose();
         }
@@ -127,7 +126,7 @@ public final class SupplyCrateScreen extends AbstractContainerScreen<SupplyCrate
         if(selected || mx>=x && mx<x+82 && my>=top && my<top+19) g.fill(x+1,top+1,x+81,top+18,selected?0xFF436553:0xFF33484C);
         var s=tr(key);LoadoutPanel.small(g,s,x+4,top+6,Math.min(.72F,74F/Math.max(1,font.width(s))),0xFFDFE8E0);
     }
-    private static void sweep(GuiGraphics g,int x,int y,int w,int h,float progress) {
+    static void sweep(GuiGraphics g,int x,int y,int w,int h,float progress) {
         // A clockwise fan clipped to the item's rectangular footprint.
         g.flush();RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();RenderSystem.disableCull();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);

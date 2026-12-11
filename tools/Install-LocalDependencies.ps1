@@ -1,10 +1,12 @@
 param(
     [string]$TaczJar = (Join-Path $PSScriptRoot '../../tacz-forge-1.20.1-1.2.0-hotfix.jar'),
-    [string]$YsmJar = (Join-Path $PSScriptRoot '../../ysm-2.6.5-forge+mc1.20.1-release.jar')
+    [string]$YsmJar = (Join-Path $PSScriptRoot '../../ysm-2.6.5-forge+mc1.20.1-release.jar'),
+    [string]$GeckoLibJar = (Join-Path $PSScriptRoot '../libs/geckolib-forge-1.20.1-4.8.jar')
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $dependencies = @(
+    @{ Source = $GeckoLibJar; Hash = 'A93C4E20E2F6C1CCD603225A6C9207AED7018A1182145860B49C5232C8837F10'; Targets = @('local-maven/software/bernie/geckolib/geckolib-forge-1.20.1/4.8/geckolib-forge-1.20.1-4.8.jar') },
     @{ Source = $TaczJar; Hash = '6B26506E73CFBC8AD56C39D4DA09B9463DFA7E23B8B13389B80354E526548F5D'; Targets = @('libs/tacz-forge-1.20.1-1.2.0-hotfix.jar', 'local-maven/local/tacz/tacz-forge-1.20.1/1.2.0-hotfix/tacz-forge-1.20.1-1.2.0-hotfix.jar') },
     @{ Source = $YsmJar; Hash = '25B5E902B96F4C298690208F8B433CBC31737C23F87590354DBD86F00207BC8F'; Targets = @('local-maven/local/ysm/ysm-forge-1.20.1/2.6.5/ysm-forge-1.20.1-2.6.5.jar') }
 )

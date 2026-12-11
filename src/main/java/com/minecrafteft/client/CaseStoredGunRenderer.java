@@ -27,6 +27,8 @@ final class CaseStoredGunRenderer {
             "tacz:mk18","tacz:urgi","tacz:hcar","tacz:ak74m","tacz:m870","tacz:m1014","tacz:fn_evolys",
             "tacz:m249","tacz:aa12","tacz:spas_12","tacz:rpk");
     private static final Map<Object,Model> MODELS=new LinkedHashMap<>(16,.75F,true);
+    /** Displayed length per inventory cell: a 6-cell gun fills the small bed (1.46), the large bed (2.25) likewise. */
+    private static final double CELL_SMALL=.25,CELL_LARGE=.37;
 
     static boolean ready(ItemStack stack) { return model(stack)!=null; }
 
@@ -89,15 +91,20 @@ final class CaseStoredGunRenderer {
         boolean machineGun=gun!=null && !"tacz:rpk".equals(String.valueOf(gun.getGunId(stack)))
                 && com.tacz.guns.api.TimelessAPI.getCommonGunIndex(gun.getGunId(stack))
                 .map(index->"mg".equals(index.getType())).orElse(false);
-        // Belt/drum-fed guns need more clearance than the thin rifle foam allowance.
-        double clearance=machineGun?(kind.small()?.30:.57):(kind.small()?.125:.44);
-        double scale=Math.min((kind.small()?1.44:2.15)/Math.max(.00001,model.length()),
-                Math.min((kind.small()?.56:1.05)/Math.max(.00001,model.depth()),
+        // Fit the gun to the foam bed by length first. The thickness limit only stops bulky optics, grips and
+        // drums from rising far above the rim; the gun may sink into the foam a little (as in a cut-out).
+        double clearance=machineGun?(kind.small()?.32:.57):(kind.small()?.24:.50);
+        double scale=Math.min((kind.small()?1.46:2.25)/Math.max(.00001,model.length()),
+                Math.min((kind.small()?.64:1.20)/Math.max(.00001,model.depth()),
                         clearance/Math.max(.00001,model.thickness())));
+        // Keep guns in proportion to each other: the inventory footprint length (cells, attachments included)
+        // sets the displayed length, so a pistol stays smaller than a rifle. Unknown guns just fill the bed.
+        int cells=Math.max(com.minecrafteft.stash.StashMenu.footprintWidth(stack),com.minecrafteft.stash.StashMenu.footprintHeight(stack));
+        if(cells>1) scale=Math.min(scale,cells*(kind.small()?CELL_SMALL:CELL_LARGE)/Math.max(.00001,model.length()));
         pose.pushPose();
         try {
             pose.translate(kind.small()?.85:1.35,
-                    (kind.small()?.108:.305)+model.thickness()*scale/2,kind.small()?.40:.80);
+                    (kind.small()?.07:.27)+model.thickness()*scale/2,kind.small()?.40:.80);
             pose.scale((float)scale,(float)scale,(float)scale);
             pose.mulPoseMatrix(model.flat());
             var center=model.bounds().getCenter();

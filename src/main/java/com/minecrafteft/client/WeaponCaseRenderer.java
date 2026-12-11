@@ -27,7 +27,12 @@ public final class WeaponCaseRenderer implements BlockEntityRenderer<WeaponCaseB
         pose.translate(.5, 0, .5);
         pose.mulPose(Axis.YP.rotationDegrees(angle));
         pose.translate(-.5, 0, -.5);
-        if (entity.getBlockState().getValue(WeaponCaseBlock.CENTERED)) pose.translate(kind.small()?-.35F:-.85F, 0, 0);
+        var state=entity.getBlockState();
+        // Paired small cases centre the 1.70 model over the root and its right-hand neighbour.
+        if (state.getValue(WeaponCaseBlock.PAIRED)) pose.translate(-.85F, 0, 0);
+        else if (state.getValue(WeaponCaseBlock.CENTERED)) pose.translate(kind.small()?-.35F:-.85F, 0, 0);
+        // Small cases (.8 deep) are centred front to back in their block row.
+        if (kind.small()) pose.translate(0, 0, (float)com.minecrafteft.block.WeaponCasePartBlock.SMALL_Z0);
         renderCaseModel(pose, buffers, kind, entity.lid(partial), light, entity.displayGun());
         pose.popPose();
     }
@@ -37,8 +42,8 @@ public final class WeaponCaseRenderer implements BlockEntityRenderer<WeaponCaseB
     }
 
     static void renderCaseModel(PoseStack pose,MultiBufferSource buffers,WeaponCaseKind kind,float lid,int light,ItemStack displayGun) {
-        if(kind.small()) SmallWeaponCaseModel.render(pose,buffers,kind,lid,light);
-        else renderModel(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)),lid,light);
+        if(kind.small()) CommonWeaponCaseModel.render(pose,buffers,kind,lid,light);
+        else LargeWeaponCaseModel.render(pose,buffers,lid,light);
         if(!displayGun.isEmpty() && lid > .02F) CaseStoredGunRenderer.render(pose,buffers,kind,displayGun,light);
     }
 

@@ -6,15 +6,19 @@ import net.minecraftforge.items.SlotItemHandler;
 
 final class CasePopupSlot extends SlotItemHandler {
     private final StashMenu menu;
-    CasePopupSlot(StashMenu menu, CasePopupHandler handler, int index) {
-        super(handler, index, -1000, -1000);
+    final CaseWindow window;
+    CasePopupSlot(StashMenu menu, CaseWindow window, int index) {
+        super(window.handler, index, -1000, -1000);
         this.menu = menu;
+        this.window = window;
     }
     @Override public void setChanged() {
-        if (!menu.isClientView() && menu.popupInventory() instanceof com.minecrafteft.inventory.EquipmentGrid bag) bag.flush();
+        if (!menu.isClientView() && window.isBackpack()) window.bagGrid().flush();
         super.setChanged();
     }
     @Override public boolean isActive() { return false; }
-    @Override public boolean mayPlace(ItemStack stack) { return menu.isCaseOpen() && super.mayPlace(stack); }
-    @Override public boolean mayPickup(Player player) { return menu.isCaseOpen() && super.mayPickup(player); }
+    /** A real cell of an open window (the rest of the block is padding). */
+    boolean interactive() { return window.isOpen() && getSlotIndex() < window.cells(); }
+    @Override public boolean mayPlace(ItemStack stack) { return interactive() && super.mayPlace(stack); }
+    @Override public boolean mayPickup(Player player) { return interactive() && super.mayPickup(player); }
 }

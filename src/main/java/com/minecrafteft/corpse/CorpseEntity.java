@@ -25,6 +25,7 @@ public final class CorpseEntity extends Entity implements IEntityAdditionalSpawn
     private static final EntityDataAccessor<Integer> VISIBLE=SynchedEntityData.defineId(CorpseEntity.class,EntityDataSerializers.INT);
     public static final int BACKPACK_VISIBLE=1<<6;
     private static final EquipmentSlot[] EQUIPMENT=EquipmentSlot.values();
+    public final com.minecrafteft.inventory.ManualSearch[] searchers=new com.minecrafteft.inventory.ManualSearch[4];
     public final CorpseInventory loot=new CorpseInventory();
     private GameProfile profile=new GameProfile(new UUID(0,0),"Player");
     private CompoundTag appearance=new CompoundTag();
@@ -36,7 +37,12 @@ public final class CorpseEntity extends Entity implements IEntityAdditionalSpawn
     static CorpseEntity capture(ServerPlayer player) {
         var body=new CorpseEntity(ModContent.CORPSE.get(),player.level());
         body.profile=player.getGameProfile();
-        body.moveTo(player.getX(),player.getY(),player.getZ(),player.yBodyRot,0);
+        var start=player.position().add(0,.01,0);
+        var floor=player.level().clip(new net.minecraft.world.level.ClipContext(start,
+                new net.minecraft.world.phys.Vec3(start.x,player.level().getMinBuildHeight(),start.z),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player));
+        double ground=floor.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK?floor.getLocation().y:player.getY();
+        body.moveTo(player.getX(),ground,player.getZ(),player.yBodyRot,0);
         var state=LoadoutState.of(player);
         for (EquipmentSlot slot:EquipmentSlot.values()) {
             var stack=player.getItemBySlot(slot);
@@ -49,7 +55,7 @@ public final class CorpseEntity extends Entity implements IEntityAdditionalSpawn
             if (player.isModelPartShown(part)) layers|=part.getMask();
         body.appearance.putByte("SkinParts",(byte)layers);
         body.appearance.putBoolean("LeftHanded",player.getMainArm()==HumanoidArm.LEFT);
-        body.appearance.putDouble("MaxHealth",VitalState.MAX_HEALTH);
+        body.appearance.putDouble("MaxHealth",com.minecrafteft.skills.SkillState.of(player).maxHealth());
         var status=com.minecrafteft.status.StatusProvider.of(player);
         if(status!=null) body.appearance.putIntArray("StatusAtDeath",status.snapshot());
         ItemStack melee=state.equipment.getStackInSlot(LoadoutState.MELEE);
@@ -91,7 +97,7 @@ public final class CorpseEntity extends Entity implements IEntityAdditionalSpawn
                 case OFFHAND -> 40;
                 default -> 36+slot.getIndex();
             };
-            if (index>=0 && index<=40 && !loot.items.getStackInSlot(index).isEmpty()) mask|=1<<slot.ordinal();
+            if (index>=0 && index<=40 && (!loot.items.getStackInSlot(index).isEmpty() || loot.hidden(index))) mask|=1<<slot.ordinal();
         }
         if (appearance.getBoolean("Backpack") && !loot.items.getStackInSlot(CorpseInventory.BAG).isEmpty()) mask|=BACKPACK_VISIBLE;
         entityData.set(VISIBLE,mask);

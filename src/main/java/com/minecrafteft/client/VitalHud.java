@@ -32,12 +32,13 @@ public final class VitalHud {
     }
     public static void accept(VitalSyncPacket packet) {
         var player = Minecraft.getInstance().player;
-        if (player != null) player.getCapability(VitalProvider.CAPABILITY).ifPresent(state ->
-                state.update(packet.health(), packet.energy(), packet.hydration(), packet.stamina(), packet.sprintLocked(),StatusPresentation.sprintRestartFlag(packet)));
+        if (player != null) player.getCapability(VitalProvider.CAPABILITY).ifPresent(state -> {
+                if(packet.skills()!=null) state.skills.load(packet.skills());
+                state.update(packet.health(), packet.energy(), packet.hydration(), packet.stamina(), packet.sprintLocked(),StatusPresentation.sprintRestartFlag(packet));});
         // Vanilla's later health packet calls LocalPlayer.hurtTo on a drop in HP. Mirror the
         // authoritative value silently first; actual hurt cues come from DamageEvent packets.
         if(player!=null && player.isAlive() && packet.health()>0)
-            player.setHealth((float)(packet.health()/VitalState.MAX_HEALTH*player.getMaxHealth()));
+            player.setHealth((float)(packet.health()/com.minecrafteft.skills.SkillState.of(player).maxHealth()*player.getMaxHealth()));
     }
     @SubscribeEvent public static void overlays(RegisterGuiOverlaysEvent event) {
         event.registerAboveAll("vitals", (gui, graphics, partialTick, width, height) -> {
@@ -59,7 +60,7 @@ public final class VitalHud {
     private static void render(GuiGraphics graphics, VitalState state, int width, int height) {
         var font = Minecraft.getInstance().font;
         long now = System.nanoTime();
-        double[] fractions = {state.health() / VitalState.MAX_HEALTH, state.stamina() / VitalState.MAX_STAMINA};
+        double[] fractions = {state.health() / state.maxHealth(), state.stamina() / state.maxStamina()};
         var player = Minecraft.getInstance().player;
         boolean newPlayer = gaugeOwner.get() != player;
         for (int i = 0; i < GAUGES.length; i++) {
@@ -72,8 +73,8 @@ public final class VitalHud {
         // Shrink horizontally on narrow GUIs instead of raising a row into the history.
         int barWidth = Math.max(18,Math.min(44,width/2-140)), barHeight = 6, iconSize = 10;
         int top = height - 35;
-        int[] colors = {state.health() <= VitalState.MAX_HEALTH * .25 ? 0xFFEF4C4C : 0xFFB8D9BD,
-                state.stamina() <= VitalState.RED_STAMINA ? 0xFFEF4C4C : 0xFF338EFF};
+        int[] colors = {state.health() <= state.maxHealth() * .25 ? 0xFFEF4C4C : 0xFFB8D9BD,
+                state.stamina() <= state.redStamina() ? 0xFFEF4C4C : 0xFF338EFF};
         graphics.setColor(1, 1, 1, 1);
         for (int row = 0; row < ICONS.length; row++) {
             int iconX = 7, barX = iconX + iconSize + 3;
@@ -89,10 +90,18 @@ public final class VitalHud {
             graphics.pose().popPose();
         }
         var effects=com.minecrafteft.status.StatusProvider.of(player);
+        int sx=7+iconSize+3+barWidth+3;
+        if(effects!=null && effects.tunnelVisionTicks()>0) {
+            StatusPresentation.icon(graphics,"tunnel_vision",sx,top-2,10,1);sx+=12;
+        }
         if(effects!=null && effects.painTicks()>0) {
             float alpha=effects.painTicks()<200?.25F+.75F*(float)((Math.sin(System.nanoTime()/1e9*9)+1)/2):1;
-            StatusPresentation.icon(graphics,"on_painkillers",7+iconSize+3+barWidth+3,top-2,10,alpha);
+            StatusPresentation.icon(graphics,"on_painkillers",sx,top-2,10,alpha);sx+=12;
         }
+        int buff=SkillStatus.longest(state.skills,true),debuff=SkillStatus.longest(state.skills,false);
+        if(buff>0) {SkillClient.icon(graphics,"buff",sx,top-2,10,SkillStatus.alpha("buff",buff));sx+=12;}
+        if(debuff>0) {SkillClient.icon(graphics,"debuff",sx,top-2,10,SkillStatus.alpha("debuff",debuff));sx+=12;}
+        if(state.skills.cooldown()>0) SkillClient.icon(graphics,"explosive_sprint_cooldown",sx,top-2,10,SkillStatus.alpha("explosive_sprint_cooldown",state.skills.cooldown()));
     }
     static void icon(GuiGraphics graphics,ResourceLocation texture,int x,int y,int size) {
         com.mojang.blaze3d.systems.RenderSystem.enableBlend();

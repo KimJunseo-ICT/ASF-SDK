@@ -15,6 +15,22 @@ public final class CorpseMenu extends LoadoutMenu {
     public final CorpseInventory loot;
     public final List<Slot> gear=new ArrayList<>(),bagCells=new ArrayList<>(),pouchCells=new ArrayList<>();
     private final int firstLoot;
+    private int pocketFlags,busyAreas;
+    private int busyMask() {
+        if(body==null) return 0;
+        int mask=0;
+        for(int area=ManualSearch.POCKETS;area<=ManualSearch.BAG;area++)
+            if(body.searchers[area]!=null && body.searchers[area]!=loadout.search && body.searchers[area].isCurrent()) mask|=1<<area;
+        return mask;
+    }
+    public boolean searchOccupied(int area) {
+        return ((loadout.player.level().isClientSide?busyAreas:busyMask())&(1<<area))!=0;
+    }
+    public boolean hiddenPocket(int slot) {
+        if(!loadout.player.level().isClientSide) return loot.hidden(slot);
+        int bit=slot==40?6:slot-3;
+        return bit>=0 && bit<7 && (slot<=8 || slot==40) && (pocketFlags&(1<<bit))!=0;
+    }
     public CorpseMenu(int id,Inventory inv,FriendlyByteBuf buf) {
         this(id,inv,inv.player.level().getEntity(buf.readVarInt()) instanceof CorpseEntity body?body:null);
     }
@@ -22,6 +38,14 @@ public final class CorpseMenu extends LoadoutMenu {
         super(ModContent.CORPSE_MENU.get(),id,inv);
         this.body=body;
         loot=inv.player.level().isClientSide || body==null?new CorpseInventory():body.loot;
+        addDataSlot(new DataSlot() {
+            public int get() {return loot.mask();}
+            public void set(int value) {pocketFlags=value;}
+        });
+        addDataSlot(new DataSlot() {
+            public int get() {return busyMask();}
+            public void set(int value) {busyAreas=value;}
+        });
         firstLoot=slots.size();
         append(gear,loot.items);append(bagCells,loot.bag);append(pouchCells,loot.pouch);
     }
@@ -31,7 +55,7 @@ public final class CorpseMenu extends LoadoutMenu {
             target.add(addSlot(new SlotItemHandler(handler,i,-10000,-10000) {
                 @Override public boolean mayPlace(ItemStack stack) {
                     return stillValid(loadout.player) && isActive() && (handler instanceof EquipmentGrid grid
-                            ? grid.canPlace(cellIndex,stack) : acceptsGear(cellIndex,stack,loadout.player));
+                            ? grid.canPlace(cellIndex,stack) : !hiddenPocket(cellIndex) && acceptsGear(cellIndex,stack,loadout.player));
                 }
                 @Override public int getMaxStackSize() {
                     return handler==loot.items && (cellIndex>=36 && cellIndex<=39 || cellIndex>=CorpseInventory.DOGTAG && cellIndex<=CorpseInventory.POUCH)
@@ -55,7 +79,7 @@ public final class CorpseMenu extends LoadoutMenu {
         }
         if(index==CorpseInventory.BAG) return StorageEquipment.accepts(stack,"backpack");
         if(index==CorpseInventory.POUCH) return StorageEquipment.accepts(stack,"secure");
-        return LoadoutRules.offhand(stack);
+        return LoadoutRules.offhand(stack) && !LoadoutRules.phone(stack);
     }
     @Override public boolean stillValid(Player player) { return body!=null && body.canLoot(player); }
     @Override public void clicked(int index,int button,ClickType type,Player player) {
@@ -76,6 +100,9 @@ public final class CorpseMenu extends LoadoutMenu {
             insertLoot(remaining);
             slot.set(remaining);slot.setChanged();
             return remaining.getCount()==original.getCount()?ItemStack.EMPTY:original;
+        }
+        if(slot==gear.get(CorpseInventory.BAG) && !loadout.bag.hasItem() && loadout.bag.mayPlace(remaining)) {
+            loadout.bag.set(slot.remove(1));slot.setChanged();return original;
         }
         if (!LoadoutInventory.insert(player,remaining)) return ItemStack.EMPTY;
         slot.remove(original.getCount()-remaining.getCount());slot.setChanged();

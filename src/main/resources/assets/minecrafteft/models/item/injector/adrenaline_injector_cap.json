@@ -1,0 +1,6 @@
+{
+  "parent": "minecrafteft:item/injector/template_cap",
+  "textures": {
+    "color": "minecrafteft:item/injector_adrenaline"
+  }
+}

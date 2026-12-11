@@ -8,7 +8,7 @@ import com.minecrafteft.MinecraftEFTMod;
 import java.util.Optional;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "18";
+    private static final String PROTOCOL = "35";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(MinecraftEFTMod.MOD_ID, "main"))
             .networkProtocolVersion(() -> PROTOCOL)
@@ -19,6 +19,27 @@ public final class ModNetwork {
     private ModNetwork() {}
 
     public static void register() {
+        CHANNEL.messageBuilder(SkinPacket.class,19,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SkinPacket::encode).decoder(SkinPacket::new).consumerMainThread(SkinPacket::handle).add();
+        CHANNEL.messageBuilder(com.minecrafteft.social.SocialActionPacket.class,17,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(com.minecrafteft.social.SocialActionPacket::encode).decoder(com.minecrafteft.social.SocialActionPacket::new)
+                .consumerMainThread(com.minecrafteft.social.SocialActionPacket::handle).add();
+        CHANNEL.messageBuilder(com.minecrafteft.social.SocialSyncPacket.class,18,net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(com.minecrafteft.social.SocialSyncPacket::encode).decoder(com.minecrafteft.social.SocialSyncPacket::new)
+                .consumerNetworkThread(com.minecrafteft.social.SocialSyncPacket::handle).add();
+        CHANNEL.messageBuilder(com.minecrafteft.stash.CaseWindowActionPacket.class,15,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(com.minecrafteft.stash.CaseWindowActionPacket::encode).decoder(com.minecrafteft.stash.CaseWindowActionPacket::new)
+                .consumerMainThread(com.minecrafteft.stash.CaseWindowActionPacket::handle).add();
+        CHANNEL.messageBuilder(com.minecrafteft.stash.CaseWindowSyncPacket.class,16,net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(com.minecrafteft.stash.CaseWindowSyncPacket::encode).decoder(com.minecrafteft.stash.CaseWindowSyncPacket::new)
+                .consumerNetworkThread(com.minecrafteft.stash.CaseWindowSyncPacket::handle).add();
+        CHANNEL.messageBuilder(com.minecrafteft.economy.MoneySplitPacket.class,14,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(com.minecrafteft.economy.MoneySplitPacket::encode).decoder(com.minecrafteft.economy.MoneySplitPacket::new)
+                .consumerMainThread(com.minecrafteft.economy.MoneySplitPacket::handle).add();
+        CHANNEL.messageBuilder(SkillActionPacket.class,13,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SkillActionPacket::encode).decoder(SkillActionPacket::new).consumerMainThread(SkillActionPacket::handle).add();
+        CHANNEL.messageBuilder(CreativeCatalogPacket.class,12,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(CreativeCatalogPacket::encode).decoder(CreativeCatalogPacket::new).consumerMainThread(CreativeCatalogPacket::handle).add();
         CHANNEL.messageBuilder(com.minecrafteft.farming.CrateActionPacket.class,11,net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
                 .encoder(com.minecrafteft.farming.CrateActionPacket::encode).decoder(com.minecrafteft.farming.CrateActionPacket::new)
                 .consumerMainThread(com.minecrafteft.farming.CrateActionPacket::handle).add();

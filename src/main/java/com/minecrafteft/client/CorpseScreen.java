@@ -67,7 +67,7 @@ public final class CorpseScreen extends AbstractContainerScreen<CorpseMenu> {
         var loot=menu.loot;
         for (int i=0;i<menu.gear.size();i++) if ((i>=9 && i<=35 || i>=CorpseInventory.RECOVERY) && menu.gear.get(i).hasItem()) extraSlots.add(menu.gear.get(i));
         var extras=new ArrayList<>(extraSlots);
-        int bagY=334,pouchY=bagY+Math.max(38,loot.bag.size().height()*18)+8;
+        int bagY=334,pouchY=bagY+Math.max(52,loot.bag.size().height()*18)+8;
         int extraY=pouchY+Math.max(38,loot.pouch.size().height()*18)+8;
         int content=extraY+(extras.isEmpty()?0:13+(extras.size()+9)/10*18);
         limit=Math.max(0,content-heightOfPane()+4);
@@ -97,6 +97,9 @@ public final class CorpseScreen extends AbstractContainerScreen<CorpseMenu> {
             var melee=menu.body==null?ItemStack.EMPTY:ItemStack.of(menu.body.appearance().getCompound("Melee"));
             tile(g,null,melee,x+139,y+192,73,32,"melee");
             label(g,"pockets",x,y+235,.75F);
+            SearchControls.button(g,menu.loadout.search,ManualSearch.POCKETS,hasPockets(),x+153,y+232,51);
+            if(!menu.gear.get(CorpseInventory.BAG).getItem().isEmpty())
+                SearchControls.button(g,menu.loadout.search,ManualSearch.BAG,loot.bag.nextHidden()>=0,x,y+bagY+39,38);
             for(int i=0;i<6;i++) {
                 fixed(g,i+3,x+i*34,y+249,31,25,"");
                 LoadoutPanel.small(g,Integer.toString(i+4),x+i*34+2,y+251,.5F,0xFFB3C2CC);
@@ -125,7 +128,10 @@ public final class CorpseScreen extends AbstractContainerScreen<CorpseMenu> {
         LoadoutPanel.small(g,Component.translatable("loadout.minecrafteft."+key).getString(),x,y,size,0xFFC5D1D8);
     }
     private void fixed(GuiGraphics g,int id,int x,int y,int w,int h,String key) {
-        var slot=menu.gear.get(id);tile(g,slot,slot.getItem(),x,y,w,h,key);
+        var slot=menu.gear.get(id);
+        boolean hidden=menu.hiddenPocket(id);
+        tile(g,hidden?null:slot,slot.getItem(),x,y,w,h,key);
+        if(hidden) SearchControls.cover(g,menu.loadout.search,ManualSearch.POCKETS,id,x,y,w,h);
     }
     private void tile(GuiGraphics g,Slot slot,ItemStack item,int x,int y,int w,int h,String key) {
         tile(g,slot,item,x,y,w,h,key,false);
@@ -165,6 +171,7 @@ public final class CorpseScreen extends AbstractContainerScreen<CorpseMenu> {
             int w=StashMenu.footprintWidth(item)*18,h=StashMenu.footprintHeight(item)*18;
             tile(g,slots.get(i),item,cx,cy,w,h,"",true);
         }
+        SearchControls.grid(g,grid,menu.loadout.search,ManualSearch.BAG,x,y);
         var carried=menu.getCarried();
         if(!carried.isEmpty() && inside(mx,my) && mx>=x && mx<x+size.width()*18 && my>=y && my<y+size.height()*18) {
             int w=StashMenu.footprintWidth(carried),h=StashMenu.footprintHeight(carried);
@@ -198,8 +205,21 @@ public final class CorpseScreen extends AbstractContainerScreen<CorpseMenu> {
         int x=left()+3,y=top()+102-scroll;
         return inside(px,py) && px>=x && px<x+72 && py>=y && py<y+47;
     }
+    private boolean hasPockets() {
+        for(int slot:CorpseInventory.POCKET_ORDER) if(menu.hiddenPocket(slot)) return true;
+        return false;
+    }
     @Override public boolean mouseClicked(double x,double y,int button) {
         double px=ux(x),py=uy(y);
+        if(button==0 && inside(px,py)) {
+            double localX=px-left()-3,localY=py-top()-2+scroll;
+            if(localX>=153 && localX<204 && localY>=232 && localY<243) {
+                SearchControls.click(menu.loadout.search,ManualSearch.POCKETS,hasPockets());return true;
+            }
+            if(localX>=0 && localX<38 && localY>=373 && localY<384) {
+                SearchControls.click(menu.loadout.search,ManualSearch.BAG,menu.loot.bag.nextHidden()>=0);return true;
+            }
+        }
         if(button==0 && overDeathVitals(px,py)) {
             int vx=left()+3,vy=top()+102-scroll;
             if(px>=vx+62 && px<vx+69 && py>=vy+4 && py<vy+11) { statusOpen=!statusOpen;statusScroll=0; }

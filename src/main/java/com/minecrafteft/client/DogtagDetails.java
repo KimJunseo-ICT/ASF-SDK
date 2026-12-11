@@ -59,6 +59,8 @@ public final class DogtagDetails {
             }
             lines.add((tag.contains("StatusCause")?Component.translatable("corpse.minecrafteft.status_death",cause)
                     :Component.translatable("corpse.minecrafteft.cause",value(tag.getString("Killer")),cause)).withStyle(ChatFormatting.GRAY));
+            long seconds=tag.getLong("LifeTicks")/20;
+            lines.add(field("survived",tag.contains("LifeTicks")?String.format(java.util.Locale.ROOT,"%02d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60):"—"));
         }
         lines.add(Component.translatable("corpse.minecrafteft."+(open?"hide":"details")).withStyle(ChatFormatting.DARK_GRAY));
     }

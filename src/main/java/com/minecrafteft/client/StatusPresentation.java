@@ -41,6 +41,10 @@ public final class StatusPresentation {
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void blockUnavailableSprint(net.minecraftforge.client.event.MovementInputUpdateEvent event) {
         if(!(event.getEntity() instanceof net.minecraft.client.player.LocalPlayer player)) return;
+        if(SimpleTreatmentItem.legSplintLocked(player)) {
+            event.getInput().forwardImpulse=0;event.getInput().leftImpulse=0;event.getInput().jumping=false;
+            player.setSprinting(false);
+        }
         var state=StatusProvider.of(player);
         var vitals=player.getCapability(com.minecrafteft.vitals.VitalProvider.CAPABILITY).resolve().orElse(null);
         if(!StatusEvents.eligible(player) || !(state!=null && state.sprintBlocked()
@@ -79,6 +83,7 @@ public final class StatusPresentation {
         var mc=Minecraft.getInstance();var player=mc.player;
         if(pendingSprint!=null && pendingSprint.owner()!=player) pendingSprint=null;
         if(event.phase!=TickEvent.Phase.END || player==null || mc.isPaused()) return;
+        SimpleTreatmentItem.enforceLegSplint(player);
         var state=StatusProvider.of(player);if(state==null) return;
         if(state.sprintBlocked() && StatusEvents.eligible(player)) player.setSprinting(false);
         if(player.isUsingItem() && player.getUseItem().getItem() instanceof SimpleTreatmentItem) player.setSprinting(false);
@@ -91,11 +96,14 @@ public final class StatusPresentation {
         for(int ticks:state.wounds()) rows.add(row("fresh_wound",Component.translatable("status.minecrafteft.fresh_wound"),ticks,"fresh_wound"));
         if(state.arm()) rows.add(row("fracture",Component.translatable("status.minecrafteft.fracture_arm").append(" ×"+state.armStacks()),-1,"fracture_arm"));
         if(state.leg()) rows.add(row("fracture",Component.translatable("status.minecrafteft.fracture_leg").append(" ×"+state.legStacks()),-1,"fracture_leg"));
-        if(state.painTicks()>0) rows.add(row("on_painkillers",Component.translatable("status.minecrafteft.on_painkillers"),state.painTicks(),"on_painkillers"));
         var resources=state.resources();
         if(resources.dehydrated()) rows.add(row("dehydration",Component.translatable("status.minecrafteft.dehydration"),resources.dehydrationTicks(),"dehydration"));
         if(resources.malnourished()) rows.add(row("malnutrition",Component.translatable("status.minecrafteft.malnutrition"),resources.malnutritionTicks(),"malnutrition"));
         if(resources.fatigue()>0) rows.add(row("fatigue",Component.translatable("status.minecrafteft.fatigue").append(" ×"+resources.fatigue()),resources.fatigueTicks(),"fatigue"));
+        if(state.tunnelVisionTicks()>0) rows.add(row("tunnel_vision",Component.translatable("status.minecrafteft.tunnel_vision"),state.tunnelVisionTicks(),"tunnel_vision"));
+        if(state.painTicks()>0) rows.add(row("on_painkillers",Component.translatable("status.minecrafteft.on_painkillers"),state.painTicks(),"on_painkillers"));
+        var player=Minecraft.getInstance().player;
+        if(player!=null && StatusProvider.of(player)==state) SkillStatus.rows(rows,com.minecrafteft.skills.SkillState.of(player));
         return rows;
     }
     private static Row row(String icon,Component name,int ticks,String key) { return new Row(icon,name,ticks,"status.minecrafteft.description."+key); }
@@ -106,11 +114,14 @@ public final class StatusPresentation {
         var font=Minecraft.getInstance().font;
         var lines=new ArrayList<net.minecraft.util.FormattedCharSequence>();
         // Each sentence starts on a new line; long sentences still wrap within the tooltip.
-        for(String sentence:Component.translatable(request.key()).getString().split("(?<=[.!?])\\s+"))
+        if(SkillStatus.isIcon(request.key()) && Minecraft.getInstance().player!=null)
+            SkillStatus.tooltip(lines,com.minecrafteft.skills.SkillState.of(Minecraft.getInstance().player),request.key());
+        else for(String sentence:Component.translatable(request.key()).getString().split("(?<=[.!?])\\s+"))
             lines.addAll(font.split(Component.literal(sentence),180));
         InventoryTooltipLayer.draw(event.getGuiGraphics(),()->event.getGuiGraphics().renderTooltip(font,lines,request.x(),request.y()));
     }
     public static void icon(GuiGraphics g,String name,int x,int y,int size,float alpha) {
+        if(SkillStatus.isIcon(name)) {SkillClient.icon(g,name,x,y,size,alpha);return;}
         var texture=ResourceLocation.fromNamespaceAndPath(MinecraftEFTMod.MOD_ID,"textures/gui/effects/"+name+".png");
         RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();g.setColor(1,1,1,alpha);
         // Crop only at draw time. Original 1024px artwork and its transparency stay intact.
@@ -145,7 +156,7 @@ public final class StatusPresentation {
                 if(mx>=x+2 && mx<x+width-4 && my>=Math.max(top,y+15) && my<Math.min(top+22,y+height-2)) {
                     g.fill(x+2,top,x+width-4,top+22,0xFF31404B);hovered=row;
                 }
-                icon(g,row.icon(),x+3,top+2,17,1);
+                icon(g,row.icon(),x+3,top+2,17,SkillStatus.alpha(row.icon(),row.ticks()));
                 LoadoutPanel.small(g,row.name().getString(),x+22,top+3,Math.min(.55F,(width-28F)/Math.max(1,Minecraft.getInstance().font.width(row.name()))),0xFFE7EDF1);
                 LoadoutPanel.small(g,time(row.ticks()),x+22,top+13,.55F,0xFFAABBC6);
             }

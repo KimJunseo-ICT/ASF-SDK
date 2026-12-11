@@ -41,7 +41,7 @@ public final class CorpseRenderer extends EntityRenderer<CorpseEntity> {
                 setItemSlot(slot,ItemStack.EMPTY);
             }
             // This avatar is visual only. The real equipment remains in body.loot.
-            getCapability(LoadoutProvider.CAPABILITY).ifPresent(s->s.trackedBackpackVisible=false);
+            getCapability(LoadoutProvider.CAPABILITY).ifPresent(s->s.trackedBackpack=0);
             equipmentMask=0;
             worldPose=null;
         }
@@ -80,11 +80,11 @@ public final class CorpseRenderer extends EntityRenderer<CorpseEntity> {
                 if(mc.player==null || mc.screen!=null || mc.options.hideGui
                         || !(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit)
                         || !(hit.getEntity() instanceof CorpseEntity body) || !body.canLoot(mc.player)) return;
-                var label=net.minecraft.network.chat.Component.translatable("corpse.minecrafteft.interact");
+                var label=net.minecraft.network.chat.Component.translatable("farming.minecrafteft.interact");
                 g.pose().pushPose();
                 try {
                     g.pose().translate(width/2F,height/2F+12,150);
-                    g.pose().scale(.8F,.8F,1);
+                    g.pose().scale(.7F,.7F,1);
                     g.drawString(mc.font,label,-mc.font.width(label)/2,0,0xFFE8EDF2,true);
                     g.flush();
                 } finally { g.pose().popPose(); }

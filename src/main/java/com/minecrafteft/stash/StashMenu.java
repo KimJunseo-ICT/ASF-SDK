@@ -18,6 +18,7 @@ import com.tacz.guns.api.DefaultAssets;
 import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.minecrafteft.registry.ModContent;
 import com.minecrafteft.inventory.DayPackItem;
+import com.minecrafteft.inventory.StorageEquipment;
 import com.minecrafteft.inventory.EquipmentGrid;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -28,8 +29,6 @@ import net.minecraft.network.chat.Component;
 
 public final class StashMenu extends AbstractContainerMenu {
     public static final int ROTATE_CARRIED_BUTTON = 0;
-    public static final int CLOSE_CASE_BUTTON = 1;
-    public static final int OPEN_CASE_BUTTON = 1000;
     private static final String ROTATED_TAG = "MinecraftEFTStashRotated";
     public static final int VIEW_ROWS = 13;
     // A rotated gun can be up to 8 cells tall; include all possible anchors above the view.
@@ -134,17 +133,21 @@ public final class StashMenu extends AbstractContainerMenu {
     private final boolean clientView;
     private boolean caseOnly;
     private com.minecrafteft.block.WeaponCaseBlockEntity caseEntity;
-    private final CasePopupHandler popupHandler = new CasePopupHandler(this);
+    /** At most this many popup windows; opening one more closes the oldest. */
+    public static final int MAX_WINDOWS = 10;
+    private final CaseWindow[] windows = new CaseWindow[MAX_WINDOWS];
     private int popupSlotStart;
-    private int openedCaseIndex = -1;
-    private ItemStack openedCaseHost = ItemStack.EMPTY;
-    private WeaponCaseInventory openedCaseInventory;
-    private EquipmentGrid openedBagInventory;
-    private boolean openedBag;
-    private com.minecrafteft.block.WeaponCaseKind openedCaseKind = com.minecrafteft.block.WeaponCaseKind.LARGE;
+    private int windowSeq;
+    /** Window that shift-clicked items go into (the client's top window). */
+    private int focusedWindow = -1;
+    /** One shared grid per backpack path, so nested windows and their parents never hold stale copies. */
+    private final java.util.Map<String, EquipmentGrid> grids = new java.util.HashMap<>();
+    private final Player owner;
     private net.minecraft.core.BlockPos viewedAnchor;
     private net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> viewedDimension;
     public final com.minecrafteft.inventory.LoadoutSlots loadout;
+    /** Client: total 마인 lying in the stash grid, synced as two 16-bit halves (data slots travel as shorts). */
+    private int stashMoneyLow,stashMoneyHigh;
 
     /** Client constructor called by Forge after receiving the server's menu packet. */
     public StashMenu(int containerId, Inventory playerInventory, FriendlyByteBuf data) {
@@ -178,6 +181,7 @@ public final class StashMenu extends AbstractContainerMenu {
         this.visibleSlots = visibleRows * 10;
         this.record = record;
         this.clientView = playerInventory.player.level().isClientSide;
+        this.owner = playerInventory.player;
         if (record != null && record.anchorPos() != null && record.anchorDimension() != null) {
             viewedAnchor = record.anchorPos().immutable();
             viewedDimension = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
@@ -223,23 +227,31 @@ public final class StashMenu extends AbstractContainerMenu {
             }
         }
         popupSlotStart = slots.size();
-        for (int index = 0; index < WeaponCaseInventory.SLOTS; index++) {
-            addSlot(new CasePopupSlot(this, popupHandler, index));
+        for (int id = 0; id < MAX_WINDOWS; id++) {
+            var window = windows[id] = new CaseWindow(this, id);
+            window.slotStart = slots.size();
+            for (int index = 0; index < CaseWindow.SLOTS; index++) addSlot(new CasePopupSlot(this, window, index));
         }
         loadout=new com.minecrafteft.inventory.LoadoutSlots(playerInventory,this::addSlot,hotbar);
+        addDataSlots(loadout.search);
         addDataSlot(new net.minecraft.world.inventory.DataSlot() {
-            @Override public int get() { return openedCaseIndex; }
-            @Override public void set(int value) { openedCaseIndex = value; }
+            @Override public int get() { return clientView ? stashMoneyLow : countStashMoney() & 0xFFFF; }
+            @Override public void set(int value) { stashMoneyLow = value & 0xFFFF; }
         });
         addDataSlot(new net.minecraft.world.inventory.DataSlot() {
-            @Override public int get() { return openedBag ? -1 : openedCaseKind.ordinal(); }
-            @Override public void set(int value) {
-                openedBag = value == -1;
-                if (value >= 0 && value < com.minecrafteft.block.WeaponCaseKind.values().length)
-                    openedCaseKind = com.minecrafteft.block.WeaponCaseKind.values()[value];
-            }
+            @Override public int get() { return clientView ? stashMoneyHigh : countStashMoney() >>> 16 & 0xFFFF; }
+            @Override public void set(int value) { stashMoneyHigh = value & 0xFFFF; }
         });
     }
+
+    /** Server: 마인 in the stash grid itself (not on the player). */
+    private int countStashMoney() {
+        if(caseOnly) return 0;
+        long total=0;
+        for(int i=0;i<stashSlots;i++) total+=com.minecrafteft.economy.MoneyItem.amount(stashItems.getStackInSlot(i));
+        return (int)Math.min(Integer.MAX_VALUE,total);
+    }
+    public long stashMoney() { return (stashMoneyLow&0xFFFFL)|((stashMoneyHigh&0xFFFFL)<<16); }
 
     public int rows() { return rows; }
     public int visibleRows() { return visibleRows; }
@@ -254,96 +266,221 @@ public final class StashMenu extends AbstractContainerMenu {
     public java.util.List<StashSlot> stashDisplaySlots() { return java.util.Collections.unmodifiableList(displaySlots); }
     public boolean isClientView() { return clientView; }
     public boolean isCaseOnly() { return caseOnly; }
-    public boolean isCaseOpen() { return openedCaseIndex >= 0; }
-    public boolean isOpenCaseStorageIndex(int index) { return isCaseOpen() && index == openedCaseIndex; }
+    public boolean isCaseOpen() { return !openWindows().isEmpty(); }
+    public java.util.List<CaseWindow> openWindows() {
+        var open = new ArrayList<CaseWindow>();
+        for (var window : windows) if (window.open) open.add(window);
+        return open;
+    }
+    public CaseWindow window(int id) { return id >= 0 && id < MAX_WINDOWS ? windows[id] : null; }
+    public CaseWindow windowFor(int root, int[] path) {
+        for (var window : windows) if (window.targets(root, path)) return window;
+        return null;
+    }
+    /** The stash item itself is open in a window (drawn with its opened look). */
+    public boolean isOpenCaseStorageIndex(int index) { return windowFor(index, new int[0]) != null; }
+    /** A stash item cannot move while it, or a backpack packed inside it, is open. */
     public boolean isLockedStorageIndex(int index) {
-        return isOpenCaseStorageIndex(index);
+        for (var window : windows) if (window.open && window.root == index) return true;
+        return false;
     }
-    public Slot caseSlot(int index) { return slots.get(popupSlotStart + index); }
     public boolean isInteractiveCaseSlot(Slot slot) {
-        return isCaseOpen() && slot.index>=popupSlotStart && slot.index<popupSlotStart+openCaseSlots()
-                && slots.get(slot.index)==slot;
+        return slot instanceof CasePopupSlot popup && slots.get(slot.index) == slot && popup.interactive();
     }
-    public ItemStack caseStack(int index) { return popupHandler.getStackInSlot(index); }
-    public boolean canPlaceInCase(int index, ItemStack stack) {
-        return isCaseOpen() && popupHandler.isItemValid(index, stack);
-    }
-    WeaponCaseInventory openInventory() { return openedCaseInventory; }
-    IItemHandlerModifiable popupInventory() {
-        return openedBag ? openedBagInventory : openedCaseInventory;
-    }
-    public boolean isBackpackOpen() { return isCaseOpen() && openedBag; }
-    public int openColumns() { return openedBag ? DayPackItem.WIDTH : 10; }
-    public boolean acceptsPopupItem(ItemStack stack) {
-        return isCaseOpen() && (openedBag
-                ? !stack.isEmpty() && com.minecrafteft.inventory.StorageEquipment.type(stack).isEmpty()
-                : WeaponCaseInventory.accepts(stack));
-    }
-    public com.minecrafteft.block.WeaponCaseKind openCaseKind() { return openedCaseKind; }
-    public int openCaseRows() { return openedBag ? DayPackItem.HEIGHT : openedCaseKind.rows(); }
-    public int openCaseSlots() { return openColumns() * openCaseRows(); }
 
-    private boolean openCase(int index) {
-        if (caseOnly || index < 0 || index >= stashSlots) return false;
-        ItemStack host = stashItems.getStackInSlot(index);
-        int row = index / 10;
-        if (!isOpenable(host) || row >= scrollRow + visibleRows
-                || row + footprintHeight(host) <= scrollRow) return false;
-        persistOpenCase();
-        openedCaseIndex = index;
-        openedCaseHost = host;
-        openedBag = host.getItem() instanceof DayPackItem;
-        openedBagInventory = null;
-        openedCaseInventory = null;
-        if (openedBag) {
-            openedBagInventory = new EquipmentGrid(() -> host, () -> {
-                if (!clientView && caseHostValid()) ((IItemHandlerModifiable) stashItems).setStackInSlot(index, host);
-            });
-            if (clientView) popupHandler.preview(openedBagInventory);
-            return true;
+    /** Backpack contents at {@code path[0..depth)} under a stash index or the worn backpack. */
+    EquipmentGrid grid(int root, int[] path, int depth) {
+        var key = new StringBuilder().append(root);
+        for (int i = 0; i < depth; i++) key.append('/').append(path[i]);
+        var grid = grids.get(key.toString());
+        if (grid != null) return grid;
+        if (depth == 0) {
+            grid = root == CaseWindow.LOADOUT_ROOT ? com.minecrafteft.inventory.LoadoutState.of(owner).backpack
+                    : new EquipmentGrid(() -> stashStackAtStorageIndex(root), () -> {
+                        if (!clientView) ((IItemHandlerModifiable) stashItems).setStackInSlot(root, stashItems.getStackInSlot(root));
+                    });
+        } else {
+            var parent = grid(root, path, depth - 1);
+            int cell = path[depth - 1];
+            grid = new EquipmentGrid(() -> parent.getStackInSlot(cell), parent::flush);
         }
-        openedCaseKind = com.minecrafteft.block.WeaponCaseKind.of(host);
-        openedCaseInventory = new WeaponCaseInventory(openedCaseKind.rows(), () -> {
-            if (clientView || openedCaseInventory == null || !caseHostValid()) return;
-            openedCaseHost.getOrCreateTag().put(WeaponCaseInventory.CONTENTS, openedCaseInventory.write());
-            ((net.minecraftforge.items.IItemHandlerModifiable) stashItems).setStackInSlot(openedCaseIndex, openedCaseHost);
-        });
-        openedCaseInventory.readItem(host);
-        if (clientView) popupHandler.preview(openedCaseInventory);
-        return true;
+        grids.put(key.toString(), grid);
+        return grid;
     }
 
-    private boolean caseHostValid() {
-        return isCaseOpen() && stashItems.getStackInSlot(openedCaseIndex) == openedCaseHost
-                && isOpenable(openedCaseHost);
+    /** Whatever now lies where the window's item was opened from. */
+    private ItemStack resolveHost(int root, int[] path) {
+        if (path.length == 0) return root == CaseWindow.LOADOUT_ROOT ? ItemStack.EMPTY : stashStackAtStorageIndex(root);
+        return grid(root, path, path.length - 1).getStackInSlot(path[path.length - 1]);
     }
 
-    private void closeCase() {
-        persistOpenCase();
-        openedCaseIndex = -1;
-        openedBag = false;
-        openedBagInventory = null;
-        openedCaseHost = ItemStack.EMPTY;
-        openedCaseInventory = null;
+    private static boolean isBag(ItemStack stack) {
+        return stack.getItem() instanceof DayPackItem || stack.getItem() instanceof com.minecrafteft.inventory.SecureContainerItem;
+    }
+
+    /** Server: handle a {@link CaseWindowActionPacket}. */
+    void windowAction(int action, int source, int index) {
+        if (clientView) return;
+        switch (action) {
+            case CaseWindowActionPacket.OPEN -> openWindow(source, index);
+            case CaseWindowActionPacket.CLOSE -> { var window = window(source); if (window != null && window.open) closeWindow(window); }
+            case CaseWindowActionPacket.FOCUS -> { var window = window(source); if (window != null && window.open) focusedWindow = source; }
+            default -> { }
+        }
+        syncWindows();
+        broadcastChanges();
+    }
+
+    private void openWindow(int source, int index) {
+        if (caseOnly) return;
+        int root;
+        int[] path;
+        ItemStack host;
+        if (source == CaseWindowActionPacket.FROM_STASH) {
+            if (index < 0 || index >= stashSlots) return;
+            host = stashStackAtStorageIndex(index);
+            int row = index / 10;
+            if (!isOpenable(host) || row >= scrollRow + visibleRows || row + footprintHeight(host) <= scrollRow) return;
+            root = index;
+            path = new int[0];
+        } else {
+            // A backpack packed in the worn backpack or in an open backpack window.
+            int[] base;
+            if (source == CaseWindow.LOADOUT_ROOT) { root = CaseWindow.LOADOUT_ROOT; base = new int[0]; }
+            else {
+                var parent = window(source);
+                if (parent == null || !parent.isBackpack()) return;
+                root = parent.root;
+                base = parent.path;
+            }
+            if (base.length >= 32) return;
+            path = java.util.Arrays.copyOf(base, base.length + 1);
+            path[base.length] = index;
+            if (index < 0 || index >= grid(root, base, base.length).size().cells()) return;
+            host = resolveHost(root, path);
+            if (!(host.getItem() instanceof DayPackItem)) return;
+        }
+        var existing = windowFor(root, path);
+        if (existing != null) { focusedWindow = existing.id; return; }
+        CaseWindow window = null;
+        for (var candidate : windows) if (!candidate.open) { window = candidate; break; }
+        if (window == null) {
+            window = windows[0];
+            for (var candidate : windows) if (candidate.seq < window.seq) window = candidate;
+            closeWindow(window);
+        }
+        window.open = true;
+        window.seq = ++windowSeq;
+        window.root = root;
+        window.path = path;
+        window.host = host;
+        window.bag = isBag(host);
+        if (window.bag) {
+            var size = StorageEquipment.size(host);
+            window.bagColumns = size.width();
+            window.bagRows = size.height();
+        } else {
+            window.kind = com.minecrafteft.block.WeaponCaseKind.of(host);
+            var opened = window;
+            window.caseInventory = new WeaponCaseInventory(window.kind.rows(), () -> {
+                if (opened.caseInventory == null || !windowValid(opened)) return;
+                opened.host.getOrCreateTag().put(WeaponCaseInventory.CONTENTS, opened.caseInventory.write());
+                ((IItemHandlerModifiable) stashItems).setStackInSlot(opened.root, opened.host);
+            });
+            window.caseInventory.readItem(host);
+        }
+        focusedWindow = window.id;
+    }
+
+    private boolean windowValid(CaseWindow window) {
+        return window.open && resolveHost(window.root, window.path) == window.host && isOpenable(window.host);
+    }
+
+    private void closeWindow(CaseWindow window) {
+        persist(window);
+        window.clear();
+        if (focusedWindow == window.id) {
+            focusedWindow = -1;
+            int newest = 0;
+            for (var other : windows) if (other.open && other.seq > newest) { newest = other.seq; focusedWindow = other.id; }
+        }
+    }
+
+    /** Flat window list for {@link CaseWindowSyncPacket}: focus, then per window open, seq, root, bag, w, h, kind, path. */
+    int[] windowState() {
+        var out = new java.util.ArrayList<Integer>();
+        out.add(focusedWindow);
+        for (var window : windows) {
+            out.add(window.open ? 1 : 0);
+            if (!window.open) continue;
+            out.add(window.seq);
+            out.add(window.root);
+            out.add(window.bag ? 1 : 0);
+            out.add(window.bagColumns);
+            out.add(window.bagRows);
+            out.add(window.kind.ordinal());
+            out.add(window.path.length);
+            for (int cell : window.path) out.add(cell);
+        }
+        return out.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** Client: take the server's window list. */
+    public void applyWindowState(int[] state) {
+        if (!clientView || state.length == 0) return;
+        int at = 0;
+        focusedWindow = state[at++];
+        for (var window : windows) {
+            if (at >= state.length) break;
+            boolean open = state[at++] != 0;
+            if (!open) { window.clear(); continue; }
+            window.open = true;
+            window.seq = state[at++];
+            window.root = state[at++];
+            window.bag = state[at++] != 0;
+            window.bagColumns = state[at++];
+            window.bagRows = state[at++];
+            int kind = state[at++];
+            var kinds = com.minecrafteft.block.WeaponCaseKind.values();
+            window.kind = kind >= 0 && kind < kinds.length ? kinds[kind] : com.minecrafteft.block.WeaponCaseKind.LARGE;
+            int[] path = new int[Math.max(0, Math.min(32, state[at++]))];
+            for (int i = 0; i < path.length; i++) path[i] = state[at++];
+            window.path = path;
+        }
+    }
+
+    public int focusedWindow() { return focusedWindow; }
+    /** Client: mirror a focus change at once, so shift-click prediction targets the same window as the server. */
+    public void focusWindow(int id) { if (window(id) != null && window(id).open) focusedWindow = id; }
+
+    private void syncWindows() {
+        if (!clientView && owner instanceof ServerPlayer player)
+            com.minecrafteft.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+                    new CaseWindowSyncPacket(containerId, windowState()));
     }
 
     @Override public void broadcastChanges() {
-        persistOpenCase();
-        if (!clientView && isCaseOpen() && !caseHostValid()) closeCase();
+        boolean changed = false;
+        for (var window : windows) {
+            if (!window.open) continue;
+            persist(window);
+            if (!clientView && !windowValid(window)) { closeWindow(window); changed = true; }
+        }
+        if (changed) syncWindows();
         super.broadcastChanges();
     }
 
-    private void persistOpenCase() {
-        if (clientView || !caseHostValid()) return;
-        if (openedBag) {
-            openedBagInventory.flush();
+    private void persist(CaseWindow window) {
+        if (clientView || !window.open || !windowValid(window)) return;
+        if (window.bag) {
+            window.bagGrid().flush();
             return;
         }
-        if (openedCaseInventory == null) return;
-        var contents=openedCaseInventory.write();
-        if(!contents.equals(openedCaseHost.getOrCreateTag().getCompound(WeaponCaseInventory.CONTENTS))) {
-            openedCaseHost.getOrCreateTag().put(WeaponCaseInventory.CONTENTS,contents);
-            ((net.minecraftforge.items.IItemHandlerModifiable)stashItems).setStackInSlot(openedCaseIndex,openedCaseHost);
+        if (window.caseInventory == null) return;
+        var contents = window.caseInventory.write();
+        if (!contents.equals(window.host.getOrCreateTag().getCompound(WeaponCaseInventory.CONTENTS))) {
+            window.host.getOrCreateTag().put(WeaponCaseInventory.CONTENTS, contents);
+            ((IItemHandlerModifiable) stashItems).setStackInSlot(window.root, window.host);
         }
     }
 
@@ -471,8 +608,53 @@ public final class StashMenu extends AbstractContainerMenu {
         return rotated;
     }
 
+    /** Contents of the backpack/secure container in a stash cell or an open window cell, or null. */
+    private EquipmentGrid bagUnder(Slot slot) {
+        if (caseOnly || slot == null || !isBag(slot.getItem())) return null;
+        if (slot instanceof StashSlot stash) {
+            int index = storageIndexForViewSlot(stash.viewSlot());
+            int row = index / 10;
+            if (index < 0 || index >= stashSlots || row >= scrollRow + visibleRows
+                    || row + footprintHeight(slot.getItem()) <= scrollRow) return null;
+            return grid(index, new int[0], 0);
+        }
+        if (slot instanceof CasePopupSlot popup && popup.interactive() && popup.window.isBackpack()) {
+            var window = popup.window;
+            int[] path = java.util.Arrays.copyOf(window.path, window.path.length + 1);
+            path[window.path.length] = popup.getSlotIndex();
+            return grid(window.root, path, path.length);
+        }
+        return null;
+    }
+    /** The held item may go into the bag in this slot (whether or not it has room). */
+    public boolean bagAccepts(Slot slot, ItemStack carried) {
+        var bag = bagUnder(slot);
+        return bag != null && slot.getItem() != carried && EquipmentGrid.accepts(bag.equipment(), carried);
+    }
+    /** Room for the held item somewhere in the bag, as is or turned (R). */
+    public boolean bagFits(Slot slot, ItemStack carried) {
+        var bag = bagUnder(slot);
+        if (bag == null || !EquipmentGrid.accepts(bag.equipment(), carried)) return false;
+        int cells = bag.size().cells();
+        for (int i = 0; i < cells; i++) if (bag.canPlace(i, carried)) return true;
+        if (!isGridItem(carried)) return false;
+        ItemStack turned = rotatedCopy(carried);
+        for (int i = 0; i < cells; i++) if (bag.canPlace(i, turned)) return true;
+        return false;
+    }
+
     @Override public void clicked(int slotId, int button, ClickType type, Player player) {
         if(com.minecrafteft.inventory.LoadoutSlots.blockedClick(this,slotId,button,type,player)) return;
+        // Like a gun onto a weapon case: a held item clicked onto a backpack goes inside it, never swaps with it.
+        if (!caseOnly && type == ClickType.PICKUP && button == 0 && !getCarried().isEmpty()
+                && slotId >= 0 && slotId < slots.size() && bagAccepts(slots.get(slotId), getCarried())) {
+            if (!clientView) {
+                ItemStack carried = getCarried();
+                ItemStack rest = bagUnder(slots.get(slotId)).insert(carried.copy());
+                if (rest.getCount() != carried.getCount()) setCarried(rest);
+            }
+            return;
+        }
         if (!caseOnly && type == ClickType.PICKUP && button == 0 && isTaczGun(getCarried())
                 && slotId >= 0 && slotId < slots.size() && slots.get(slotId) instanceof StashSlot slot) {
             int index = storageIndexForViewSlot(slot.viewSlot());
@@ -490,9 +672,10 @@ public final class StashMenu extends AbstractContainerMenu {
     }
 
     private void storeCarriedInCase(int index, ItemStack host) {
-        boolean opened = isOpenCaseStorageIndex(index) && caseHostValid();
+        var window = windowFor(index, new int[0]);
+        boolean opened = window != null && !window.bag && windowValid(window);
         WeaponCaseInventory inventory;
-        if (opened) inventory = openedCaseInventory;
+        if (opened) inventory = window.caseInventory;
         else {
             inventory = new WeaponCaseInventory(com.minecrafteft.block.WeaponCaseKind.of(host).rows(), () -> { });
             inventory.readItem(host);
@@ -511,10 +694,11 @@ public final class StashMenu extends AbstractContainerMenu {
     public boolean canStoreInCase(int index, ItemStack gun) {
         ItemStack host = stashStackAtStorageIndex(index);
         if (caseOnly || !isTaczGun(gun) || !isWeaponCase(host)) return false;
-        if (!clientView && isOpenCaseStorageIndex(index) && caseHostValid())
-            return openedCaseInventory.canFit(gun);
+        var window = windowFor(index, new int[0]);
+        if (!clientView && window != null && !window.bag && windowValid(window))
+            return window.caseInventory.canFit(gun);
         var inventory = new WeaponCaseInventory(com.minecrafteft.block.WeaponCaseKind.of(host).rows(), () -> { });
-        if (clientView && isOpenCaseStorageIndex(index)) inventory.read(popupHandler.snapshot());
+        if (clientView && window != null && !window.bag) inventory.read(window.handler.snapshot());
         else inventory.readItem(host);
         return inventory.canFit(gun);
     }
@@ -528,17 +712,8 @@ public final class StashMenu extends AbstractContainerMenu {
 
     @Override
     public boolean clickMenuButton(Player player, int button) {
+        if(button>=81 && button<=83) return loadout.search.toggle(this,button-com.minecrafteft.inventory.ManualSearch.BUTTON);
         if(button==2) { var state=com.minecrafteft.inventory.LoadoutState.of(player);state.hideBackpack=!state.hideBackpack;state.dirty=true;return true; }
-        if (button == CLOSE_CASE_BUTTON) {
-            closeCase();
-            if (!clientView) broadcastFullState();
-            return true;
-        }
-        if (button >= OPEN_CASE_BUTTON && button < OPEN_CASE_BUTTON + stashSlots) {
-            boolean opened = openCase(button - OPEN_CASE_BUTTON);
-            if (!clientView) broadcastFullState();
-            return opened;
-        }
         if (button != ROTATE_CARRIED_BUTTON || !isGridItem(getCarried())) return false;
         // Use a copy so menu sync notices the change and the stored stack keeps its orientation.
         setCarried(rotatedCopy(getCarried()));
@@ -559,13 +734,14 @@ public final class StashMenu extends AbstractContainerMenu {
     }
 
     public static boolean isOpenable(ItemStack stack) {
-        return isWeaponCase(stack) || stack.getItem() instanceof DayPackItem;
+        return isWeaponCase(stack) || stack.getItem() instanceof DayPackItem || stack.getItem() instanceof com.minecrafteft.inventory.SecureContainerItem;
     }
     public static boolean isGridItem(ItemStack stack) { return isTaczGun(stack) || isOpenable(stack); }
 
     private static Footprint footprint(ItemStack stack) {
         if (stack.isEmpty()) return ONE_CELL;
-        if (stack.getItem() instanceof DayPackItem) return new Footprint(DayPackItem.WIDTH, DayPackItem.HEIGHT);
+        if (stack.getItem() instanceof DayPackItem bag) return new Footprint(bag.outside().width(),bag.outside().height());
+        if (stack.getItem() instanceof com.minecrafteft.inventory.SecureContainerItem pouch) return new Footprint(pouch.outside().width(),pouch.outside().height());
         if (isWeaponCase(stack)) return new Footprint(5, com.minecrafteft.block.WeaponCaseKind.of(stack).footprintHeight());
         if (stack.is(Items.DIAMOND_SWORD)) return new Footprint(2, 2);
 
@@ -627,13 +803,25 @@ public final class StashMenu extends AbstractContainerMenu {
 
     @Override public void removed(Player player) {
         super.removed(player);
-        closeCase();
+        for (var window : windows) if (window.open) closeWindow(window);
         if (caseEntity != null) caseEntity.stopViewing(player.getUUID());
         if (player instanceof ServerPlayer serverPlayer && viewedDimension != null && viewedAnchor != null) {
             var level = serverPlayer.server.getLevel(viewedDimension);
             if (level != null && level.getBlockEntity(viewedAnchor) instanceof com.minecrafteft.block.PersonalStashBlockEntity stash)
                 stash.stopViewing(player.getUUID());
         }
+    }
+
+    /** Never shift-click a backpack into its own window, or into a window nested inside it. */
+    private boolean isWindowHost(Slot slot, CaseWindow window) {
+        ItemStack moving = slot.getItem();
+        if (moving == window.host) return true;
+        if (window.root == CaseWindow.LOADOUT_ROOT) {
+            if (moving == com.minecrafteft.inventory.LoadoutState.of(owner).equipment.getStackInSlot(com.minecrafteft.inventory.LoadoutState.BACKPACK)) return true;
+        } else if (moving == stashStackAtStorageIndex(window.root)) return true;
+        for (int depth = 1; depth < window.path.length; depth++)
+            if (moving == resolveHost(window.root, java.util.Arrays.copyOf(window.path, depth))) return true;
+        return false;
     }
 
     @Override
@@ -644,11 +832,12 @@ public final class StashMenu extends AbstractContainerMenu {
         if (!slot.hasItem() || !slot.mayPickup(player)) return empty;
         ItemStack stack = slot.getItem();
         ItemStack copy = stack.copy();
-        if (index >= popupSlotStart && index < popupSlotStart+WeaponCaseInventory.SLOTS) {
+        var target = window(focusedWindow);
+        if (slot instanceof CasePopupSlot) {
             if (!moveItemStackTo(stack, 0, visibleSlots, false)
                     && !com.minecrafteft.inventory.LoadoutInventory.insert(player,stack)) return empty;
-        } else if (acceptsPopupItem(stack)
-                && moveItemStackTo(stack, popupSlotStart, popupSlotStart + openCaseSlots(), false)) {
+        } else if (target != null && target.accepts(stack) && !isWindowHost(slot, target)
+                && moveItemStackTo(stack, target.slotStart, target.slotStart + target.cells(), false)) {
             // The case handler persists each successful transfer into the host item.
         } else if (isStashSlot(slot)) {
             if (!com.minecrafteft.inventory.LoadoutInventory.insert(player,stack)) return empty;
