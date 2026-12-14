@@ -1,0 +1,10 @@
+{
+  "name": "asf-sdk",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "description": "Experimental authoring and validation tools for Ashweave Survival Framework content packs",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test", "validate": "node src/cli.mjs" }
+}

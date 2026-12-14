@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "community:field_supplies",
+  "name": "Field Supplies Example",
+  "items": [
+    {"id":"minecraft:bread","footprint":{"width":1,"height":1},"rotatable":false},
+    {"id":"community:field_bag","footprint":{"width":2,"height":3},"rotatable":true,
+     "states":{"packed":{"width":2,"height":2},"unpacked":{"width":3,"height":3}}},
+    {"id":"community:radio","footprint":{"width":1,"height":2},"rotatable":true}
+  ]
+}

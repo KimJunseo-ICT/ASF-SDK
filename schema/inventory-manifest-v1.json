@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ASF experimental inventory manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "items"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"type":"string","pattern":"\\S"},
+    "items": {
+      "type": "array",
+      "items": {
+        "type":"object",
+        "additionalProperties":false,
+        "required":["id","footprint","rotatable"],
+        "properties":{
+          "id":{"$ref":"#/$defs/id"},
+          "footprint":{"$ref":"#/$defs/footprint"},
+          "rotatable":{"type":"boolean"},
+          "states":{
+            "type":"object",
+            "propertyNames":{"pattern":"^[a-z0-9_.-]+$"},
+            "additionalProperties":{"$ref":"#/$defs/footprint"}
+          }
+        }
+      }
+    }
+  },
+  "$defs":{
+    "id":{"type":"string","pattern":"^[a-z0-9_.-]+:[a-z0-9_./-]+$"},
+    "footprint":{
+      "type":"object",
+      "additionalProperties":false,
+      "required":["width","height"],
+      "properties":{
+        "width":{"type":"integer","minimum":1,"maximum":64},
+        "height":{"type":"integer","minimum":1,"maximum":64}
+      }
+    }
+  }
+}
